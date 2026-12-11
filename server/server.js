@@ -116,7 +116,7 @@ function createApp(opts) {
     },
     "POST /api/submit": async req => {
       const body = await readJson(req);
-      if (body.grade !== "5-7" && body.grade !== "8-11") fail(400, "Выбери класс: 5–7 или 8–11.");
+      const grade = body.grade === "5-7" || body.grade === "8-11" ? body.grade : null;
       if (!Array.isArray(body.songs) || !Array.isArray(body.banned) || body.songs.length > 100 || body.banned.length > 100) fail(400, "Неверные данные");
       const ready = body.songs.map(s => {
         if (!s.upload) return null;
@@ -135,7 +135,7 @@ function createApp(opts) {
         return {title: str(s.title), author: str(s.author), when: str(s.when, 50), file, filename: u ? u.name : null};
       });
       const banned = body.banned.map(b => ({title: str(b.title), author: str(b.author)}));
-      q.addRequest.run(crypto.randomUUID(), new Date().toISOString(), body.grade, str(body.note, 5000), JSON.stringify(songs), JSON.stringify(banned));
+      q.addRequest.run(crypto.randomUUID(), new Date().toISOString(), grade, str(body.note, 5000), JSON.stringify(songs), JSON.stringify(banned));
       return [200, {ok: true}];
     },
     "POST /api/login": async req => {

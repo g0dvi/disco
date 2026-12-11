@@ -99,11 +99,12 @@ test("uploads stop when the disk is nearly full", async t => {
   assert.equal(r.status, 507);
 });
 
-test("submit needs a grade", async t => {
+test("submit works without a grade", async t => {
   const s = await start(t);
   const r = await submit(s, {grade: ""});
-  assert.equal(r.status, 400);
-  assert.match((await r.json()).error, /класс/);
+  assert.equal(r.status, 200, await r.clone().text());
+  const rows = await (await s.call("/api/requests", {headers: await login(s)})).json();
+  assert.equal(rows[0].grade, null);
 });
 
 test("submit refuses an unfinished upload", async t => {

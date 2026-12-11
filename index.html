@@ -4,58 +4,65 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Заказ песен на дискотеку</title>
 <style>
-:root{--bg:#231a4f;--card:#2f2566;--line:#4a3d8f;--txt:#fff6e8;--dim:#b9b0e0;--acc:#ffb347;--pink:#ff5c8a}
+:root{--bg:#0a1220;--card:#122238;--card2:#173049;--line:#274660;--txt:#f2f6fb;--dim:#9fb2c7;--acc:#ffd166;--hot:#ff6b6b;--teal:#4fd1c5;--ok:#4ade80;--shadow:0 16px 40px rgba(0,0,0,.35)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.4 "Trebuchet MS",system-ui,sans-serif;padding:24px 16px 60px}
-main{max-width:640px;margin:0 auto}
-h1{font-size:2.2rem;line-height:1.1;margin:0 0 6px}
-.sub{color:var(--dim);margin:0 0 24px}
-label{display:block;font-weight:bold;margin:0 0 6px}
-textarea,input[type=text]{width:100%;background:var(--bg);color:var(--txt);border:2px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit}
-select{width:100%;background:var(--bg);color:var(--txt);border:2px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit}
-select:focus{outline:3px solid var(--acc);outline-offset:1px}
-textarea:focus,input:focus,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
-textarea{min-height:90px;resize:vertical}
-.song{background:var(--card);border-radius:14px;padding:14px;margin:12px 0;position:relative}
-.song .g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-@media(max-width:480px){.song .g{grid-template-columns:1fr}}
-.song input[type=file]{margin-top:10px;width:100%;color:var(--dim);font-size:.9rem}
-.rm{position:absolute;top:8px;right:10px;background:none;border:0;color:var(--dim);font-size:1.4rem;cursor:pointer}
-button.main,button.add{font:inherit;font-weight:bold;border:0;border-radius:12px;padding:12px 20px;cursor:pointer}
-button.add{background:none;border:2px dashed var(--acc);color:var(--acc);width:100%}
-button.main{background:var(--pink);color:#fff;font-size:1.1rem;margin-top:22px;width:100%}
+html{color-scheme:dark}
+body{margin:0;min-height:100vh;color:var(--txt);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:32px 16px 72px;
+  background:radial-gradient(900px 520px at 105% -8%,rgba(255,107,107,.18),transparent 62%),radial-gradient(780px 520px at -12% 6%,rgba(79,209,197,.16),transparent 60%),linear-gradient(180deg,#0a1220 0%,#0b1526 55%,#08101c 100%);
+  background-attachment:fixed}
+::selection{background:var(--hot);color:#fff}
+main{max-width:680px;margin:0 auto}
+.hero{margin-bottom:26px}
+.badge{display:inline-block;font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);background:rgba(255,209,102,.1);border:1px solid rgba(255,209,102,.3);padding:6px 12px;border-radius:999px;margin-bottom:14px}
+h1{font-size:clamp(1.9rem,6vw,2.6rem);line-height:1.12;letter-spacing:-.02em;margin:0 0 10px}
+h1 span{background:linear-gradient(100deg,var(--hot),var(--acc));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--dim);margin:0 0 22px}
+label{display:block;font-weight:600;margin:0 0 7px}
+textarea,input[type=text],select{width:100%;background:#0c1929;color:var(--txt);border:1.5px solid var(--line);border-radius:12px;padding:11px 13px;font:inherit;transition:border-color .15s,box-shadow .15s}
+textarea::placeholder,input::placeholder{color:#6f849b}
+textarea:focus,input:focus,select:focus,button:focus-visible{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px rgba(255,209,102,.18)}
+textarea{min-height:96px;resize:vertical}
+.song,.ban{background:linear-gradient(180deg,var(--card),#0f1e31);border:1px solid rgba(39,70,96,.8);border-radius:16px;padding:16px;margin:12px 0;position:relative;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.song .g,.ban .g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:480px){.song .g,.ban .g{grid-template-columns:1fr}}
+.song input[type=file]{margin-top:12px;width:100%;color:var(--dim);font-size:.9rem}
+input[type=file]::file-selector-button{font:inherit;font-weight:600;color:var(--txt);background:#0b1726;border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-right:10px;cursor:pointer;transition:border-color .15s,color .15s}
+input[type=file]::file-selector-button:hover{border-color:var(--acc);color:var(--acc)}
+.rm{position:absolute;top:8px;right:10px;background:none;border:0;color:var(--dim);font-size:1.5rem;line-height:1;cursor:pointer;padding:4px 8px;border-radius:8px}
+.rm:hover{color:var(--hot);background:rgba(255,107,107,.1)}
+button.main,button.add{font:inherit;font-weight:700;border:0;border-radius:13px;padding:13px 20px;cursor:pointer;transition:transform .12s,box-shadow .15s,background .15s}
+button.main:hover,button.add:hover{transform:translateY(-1px)}
+button.add{background:none;border:1.5px dashed rgba(79,209,197,.55);color:var(--teal);width:100%;margin-top:10px}
+button.add:hover{background:rgba(79,209,197,.08)}
+button.main{background:linear-gradient(135deg,var(--hot),#ff9f43);color:#1c1207;font-size:1.08rem;margin-top:24px;width:100%;box-shadow:0 12px 28px rgba(255,107,107,.28)}
 fieldset{border:0;padding:0;margin:0 0 24px}
-legend{font-weight:bold;margin-bottom:8px;padding:0}
-.req{color:var(--pink);font-weight:normal;font-size:.85rem;margin-left:6px}
-.dim{color:var(--dim);font-weight:normal}
-.opt{display:inline-block;margin:0 10px 0 0;cursor:pointer}
-.opt input{position:absolute;opacity:0}
-.opt span{display:inline-block;padding:12px 22px;border:2px solid var(--line);border-radius:12px;background:var(--card);font-weight:bold}
-.opt input:checked+span{background:var(--acc);border-color:var(--acc);color:#2b1d00}
-.opt input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
-fieldset.bad{outline:2px solid var(--pink);outline-offset:8px;border-radius:8px}
-h2{font-size:1.4rem;margin:34px 0 4px}
-.ban{background:var(--card);border-radius:14px;padding:14px;margin:12px 0;position:relative}
-.ban .g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-@media(max-width:480px){.ban .g{grid-template-columns:1fr}}
-button.files{background:var(--acc);color:#2b1d00;margin:0 0 10px;font-size:1.05rem}
-button:disabled{opacity:.5;cursor:wait}
-#msg{margin-top:16px;font-weight:bold;min-height:1.4em}
-.ok{color:#8affb0}.err{color:#ff9aa8}
-.up{margin-top:8px;font-size:.85rem;color:var(--dim)}
-.up .bar{height:6px;background:var(--bg);border-radius:3px;overflow:hidden;margin-bottom:4px}
-.up .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
-.up.done{color:#8affb0}.up.done .bar i{background:#5be08a}
-.up.fail{color:#ff9aa8}.up.fail .bar i{background:var(--pink)}
+legend{font-weight:600;margin-bottom:8px;padding:0}
+.req{color:var(--hot);font-weight:400;font-size:.85rem;margin-left:6px}
+.dim{color:var(--dim);font-weight:400;font-size:.9em;margin-left:4px}
+h2{font-size:1.35rem;margin:36px 0 4px}
+button.files{background:linear-gradient(135deg,var(--teal),#38b2ac);color:#04231f;margin:0 0 10px;font-size:1.05rem;box-shadow:0 10px 24px rgba(79,209,197,.22)}
+button:disabled{opacity:.55;cursor:wait;transform:none}
+#msg{margin-top:16px;font-weight:600;min-height:1.4em}
+.ok{color:var(--ok)}.err{color:#ff8fa0}
+.up{margin-top:10px;font-size:.85rem;color:var(--dim)}
+.up .bar{height:6px;background:#08111d;border-radius:3px;overflow:hidden;margin-bottom:5px}
+.up .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--hot),var(--acc));transition:width .2s}
+.up.done{color:var(--ok)}.up.done .bar i{background:var(--ok)}
+.up.fail{color:#ff8fa0}.up.fail .bar i{background:var(--hot)}
+a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(255,209,102,.35)}
+a:hover{border-bottom-color:var(--acc)}
+.contact{margin-top:40px;background:linear-gradient(160deg,var(--card),#0c1a2a);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow)}
+.contact h2{margin:0 0 4px;font-size:1.15rem}
+.contact p{margin:0 0 15px;color:var(--dim);font-size:.95rem}
+.links{display:flex;flex-wrap:wrap;gap:10px}
+.links a{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--txt);font-weight:600;font-size:.95rem;border-bottom:1px solid var(--line)}
+.links a:hover{border-color:var(--acc);color:var(--acc);background:rgba(255,209,102,.06)}
 </style></head><body><main>
-<h1>Что поставим на дискотеке?</h1>
-<p class="sub">Это анонимно. Выбери класс, а дальше всё по желанию: пиши названия, прикладывай файлы, а если песен несколько, нажми «Добавить файлы» и выбери сразу все.</p>
-
-<fieldset id="grade">
-  <legend>В каком ты классе? <span class="req">обязательно</span></legend>
-  <label class="opt"><input type="radio" name="grade" value="5-7"><span>5–7 класс</span></label>
-  <label class="opt"><input type="radio" name="grade" value="8-11"><span>8–11 класс</span></label>
-</fieldset>
+<div class="hero">
+  <span class="badge">🎧 Школьная дискотека</span>
+  <h1>Что поставим на <span>дискотеке?</span></h1>
+  <p class="sub">Это анонимно. Пиши названия и исполнителей, прикладывай файлы — а если песен несколько, нажми «Добавить файлы» и выбери сразу все.</p>
+</div>
 
 <label for="note">Пожелания <span class="dim">(необязательно)</span></label>
 <textarea id="note" placeholder="Например: побольше медленных танцев в конце"></textarea>
@@ -70,9 +77,14 @@ button:disabled{opacity:.5;cursor:wait}
 <button class="add" id="addban" type="button">+ Добавить песню, которую не стоит ставить</button>
 <button class="main" id="send" type="button">Отправить</button>
 <div id="msg" role="status"></div>
-<p class="sub">Обратная связь:</p>
-  <p class="sub">Телеграмм: <a href="https://t.me/g0dvi">@g0dvi</a></p>
-  <p class="sub">Почта: i@godvi.ru</p>
+<div class="contact">
+  <h2>Обратная связь</h2>
+  <p>Есть вопрос или идея по дискотеке? Напиши нам.</p>
+  <div class="links">
+    <a href="https://t.me/g0dvi" target="_blank" rel="noopener">✈️ Telegram&nbsp; @g0dvi</a>
+    <a href="mailto:i@godvi.ru">✉️ i@godvi.ru</a>
+  </div>
+</div>
 </main>
 <script>
 // API на том же домене, что и сайт (bratoyd.fun)
@@ -204,11 +216,7 @@ document.getElementById("send").onclick = async function(){
   })).filter(r => r.title || r.author || r.up);
   
   const banned = [...bans.children].map(r => ({title:r.querySelector(".t").value.trim(), author:r.querySelector(".a").value.trim()})).filter(r => r.title || r.author);
-  const g = document.querySelector('input[name=grade]:checked');
-  const fs = document.getElementById("grade");
-  fs.classList.toggle("bad", !g);
-  if(!g){ say("Выбери класс: 5–7 или 8–11.", "err"); fs.scrollIntoView({behavior:"smooth", block:"center"}); return; }
-  
+
   this.disabled = true; say("Отправляю…");
   
   try {
@@ -229,7 +237,7 @@ document.getElementById("send").onclick = async function(){
     const res = await fetch(API_URL + "/api/submit", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({grade: g.value, note, banned,
+      body: JSON.stringify({note, banned,
         songs: rows.map(r => ({title: r.title, author: r.author, when: r.when, upload: r.up ? r.up.id : null}))})
     });
 
@@ -239,7 +247,7 @@ document.getElementById("send").onclick = async function(){
     }
 
     say("Готово! Заявка отправлена. Можно отправить ещё.", "ok");
-    document.getElementById("note").value = ""; g.checked = false; box.innerHTML = ""; bans.innerHTML = ""; addRow();
+    document.getElementById("note").value = ""; box.innerHTML = ""; bans.innerHTML = ""; addRow();
   } catch(e) { 
     say(e.message, "err"); 
   }

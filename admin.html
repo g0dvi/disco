@@ -5,38 +5,50 @@
 <meta name="robots" content="noindex">
 <title>Заявки песен на дискотеку (Админ)</title>
 <style>
-:root{--bg:#231a4f;--card:#2f2566;--line:#4a3d8f;--txt:#fff6e8;--dim:#b9b0e0;--acc:#ffb347;--pink:#ff5c8a}
+:root{--bg:#0a1220;--card:#122238;--card2:#173049;--line:#274660;--txt:#f2f6fb;--dim:#9fb2c7;--acc:#ffd166;--hot:#ff6b6b;--teal:#4fd1c5;--ok:#4ade80;--shadow:0 18px 46px rgba(0,0,0,.4)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.4 "Trebuchet MS",system-ui,sans-serif;padding:20px 16px 60px}
-main{max-width:900px;margin:0 auto}
-h1{margin:0 0 14px;font-size:1.8rem}
-input{background:var(--bg);color:var(--txt);border:2px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;width:100%;margin-bottom:10px}
+html{color-scheme:dark}
+body{margin:0;min-height:100vh;color:var(--txt);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:28px 16px 64px;
+  background:radial-gradient(900px 520px at 105% -8%,rgba(255,107,107,.16),transparent 62%),radial-gradient(780px 520px at -12% 6%,rgba(79,209,197,.15),transparent 60%),linear-gradient(180deg,#0a1220 0%,#0b1526 55%,#08101c 100%);
+  background-attachment:fixed}
+::selection{background:var(--hot);color:#fff}
+main{max-width:980px;margin:0 auto}
+h1{margin:0 0 16px;font-size:clamp(1.5rem,4vw,1.9rem);letter-spacing:-.01em}
+input{background:#0c1929;color:var(--txt);border:1.5px solid var(--line);border-radius:12px;padding:11px 13px;font:inherit;width:100%;margin-bottom:10px;transition:border-color .15s,box-shadow .15s}
+input::placeholder{color:#6f849b}
 button{font:inherit;cursor:pointer;color:var(--txt)}
-button:focus-visible,input:focus{outline:3px solid var(--acc);outline-offset:1px}
+button:focus-visible,input:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px rgba(255,209,102,.18)}
 .login{max-width:340px}
-.login button{background:var(--pink);border:0;border-radius:10px;padding:10px 18px;font-weight:bold}
-.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
-.bar button{background:var(--card);border:2px solid var(--line);border-radius:20px;padding:6px 14px;color:var(--txt);cursor:pointer}
-.bar button.on{border-color:var(--acc);color:var(--acc)}
-#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
-.card{background:var(--card);border-radius:14px;padding:14px;border-left:6px solid var(--line);cursor:pointer;text-align:left;color:var(--txt)}
-.card[data-s=ok]{border-left-color:#5be08a}.card[data-s=no]{border-left-color:var(--pink)}.card[data-s=maybe]{border-left-color:var(--acc)}
-.card .d{color:var(--dim);font-size:.85rem}
+.login button{background:linear-gradient(135deg,var(--hot),#ff9f43);border:0;border-radius:11px;padding:10px 18px;font-weight:700;color:#1c1207;box-shadow:0 10px 24px rgba(255,107,107,.24)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;align-items:center}
+.bar button{background:var(--card);border:1.5px solid var(--line);border-radius:999px;padding:7px 15px;color:var(--txt);transition:border-color .15s,color .15s,background .15s}
+.bar button:hover{border-color:#3a6388}
+.bar button.on{border-color:var(--acc);color:var(--acc);background:rgba(255,209,102,.08)}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.card{background:linear-gradient(180deg,var(--card),#0f1e31);border:1px solid rgba(39,70,96,.8);border-radius:16px;padding:16px;border-left:5px solid var(--line);cursor:pointer;text-align:left;color:var(--txt);box-shadow:0 8px 24px rgba(0,0,0,.18);transition:transform .12s,border-color .15s}
+.card:hover{transform:translateY(-2px);border-color:#33608a}
+.card[data-s=ok]{border-left-color:var(--ok)}.card[data-s=no]{border-left-color:var(--hot)}.card[data-s=maybe]{border-left-color:var(--acc)}
+.card .d{color:var(--dim);font-size:.82rem}
 .card .p{margin:6px 0 0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
-.mark{float:right;font-size:1.3rem}
-#modal{position:fixed;inset:0;background:#000a;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:20px}
+.mark{float:right;font-size:1.25rem}
+#modal{position:fixed;inset:0;background:rgba(2,7,14,.72);backdrop-filter:blur(4px);display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:20px}
 #modal.show{display:flex}
-.sheet{background:var(--card);border-radius:16px;padding:20px;max-width:620px;width:100%}
+.sheet{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:18px;padding:22px;max-width:640px;width:100%;box-shadow:var(--shadow)}
 .sheet h2{margin:0 0 4px}
-.note{background:var(--bg);border-radius:10px;padding:10px 12px;white-space:pre-wrap;margin:10px 0}
-.s{border-top:1px solid var(--line);padding:10px 0}
+.note{background:#0b1726;border:1px solid var(--line);border-radius:12px;padding:11px 13px;white-space:pre-wrap;margin:12px 0}
+.s{border-top:1px solid var(--line);padding:11px 0}
 .s audio{width:100%;margin-top:6px}
-.st{display:flex;gap:8px;margin-top:14px}
-.st button{flex:1;font-size:1.6rem;background:var(--bg);border:2px solid var(--line);border-radius:12px;padding:8px;color:var(--txt);cursor:pointer}
-.st button.on{border-color:var(--acc);background:#4a3d8f}
-.x{background:none;border:0;color:var(--dim);float:right;font-size:1.6rem;cursor:pointer}
-.del{background:none;border:0;color:var(--dim);margin-top:14px;text-decoration:underline;font-size:.85rem;cursor:pointer}
+.st{display:flex;gap:8px;margin-top:16px}
+.st button{flex:1;font-size:1.6rem;background:#0b1726;border:1.5px solid var(--line);border-radius:12px;padding:8px;color:var(--txt);transition:border-color .15s,background .15s}
+.st button:hover{border-color:#3a6388}
+.st button.on{border-color:var(--acc);background:rgba(255,209,102,.12)}
+.x{background:none;border:0;color:var(--dim);float:right;font-size:1.6rem;cursor:pointer;padding:2px 8px;border-radius:8px}
+.x:hover{color:var(--hot);background:rgba(255,107,107,.1)}
+.del{background:none;border:0;color:var(--dim);margin-top:16px;text-decoration:underline;font-size:.85rem;cursor:pointer}
+.del:hover{color:var(--hot)}
 .empty{color:var(--dim)}
+a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(255,209,102,.35)}
+a:hover{border-bottom-color:var(--acc)}
 </style></head><body><main>
 <h1>Заявки песен на дискотеку</h1>
 
@@ -58,9 +70,8 @@ const API_URL = "";
 
 let token = sessionStorage.getItem("tk"), rows = [], filter = "all";
 const MARK = {ok:"✅", no:"❌", maybe:"❓"};
-const FILTERS = [["all","Все"],["new","Не смотрел"],["ok","✅"],["no","❌"],["maybe","❓"],["5-7","5–7 класс"],["8-11","8–11 класс"]];
-const match = (r,k) => k==="all" || (k==="new" ? !r.status : (k==="5-7"||k==="8-11") ? r.grade===k : r.status===k);
-const GR = {"5-7":"5–7 кл.","8-11":"8–11 кл."};
+const FILTERS = [["all","Все"],["new","Не смотрел"],["ok","✅"],["no","❌"],["maybe","❓"]];
+const match = (r,k) => k==="all" || (k==="new" ? !r.status : r.status===k);
 const H = () => ({Authorization:"Bearer "+token, "Content-Type":"application/json"});
 const $ = id => document.getElementById(id);
 function el(tag, props, ...kids){ const e = document.createElement(tag); Object.assign(e, props||{}); kids.forEach(k => e.append(k)); return e; }
@@ -103,7 +114,7 @@ function draw(){
     const c = el("button", {className:"card"}); c.dataset.s = r.status || "";
     const first = (r.songs||[])[0];
     c.append(el("span", {className:"mark", textContent: MARK[r.status] || ""}),
-      el("div", {className:"d", textContent: (GR[r.grade] ? GR[r.grade]+" · " : "")+new Date(r.created_at).toLocaleString("ru-RU")+" · песен: "+(r.songs||[]).length+((r.banned||[]).length ? " · не ставить: "+r.banned.length : "")}),
+      el("div", {className:"d", textContent: new Date(r.created_at).toLocaleString("ru-RU")+" · песен: "+(r.songs||[]).length+((r.banned||[]).length ? " · не ставить: "+r.banned.length : "")}),
       el("div", {className:"p", textContent: r.note || (first ? [first.title, first.author].filter(Boolean).join(" — ") : "(без текста)")}));
     c.onclick = () => open(r); list.append(c);
   });
@@ -112,21 +123,21 @@ function draw(){
 function open(r){
   const s = $("sheet"); s.innerHTML = "";
   const x = el("button", {className:"x", textContent:"×"}); x.onclick = close;
-  s.append(x, el("h2", {textContent:"Заявка"+(GR[r.grade] ? " · "+GR[r.grade] : "")}), el("div", {className:"d", style:"color:#b9b0e0", textContent:new Date(r.created_at).toLocaleString("ru-RU")}));
+  s.append(x, el("h2", {textContent:"Заявка"}), el("div", {className:"d", textContent:new Date(r.created_at).toLocaleString("ru-RU")}));
   if(r.note) s.append(el("div", {className:"note", textContent:r.note}));
   
   (r.songs||[]).forEach(g => {
     const d = el("div", {className:"s"}, el("b", {textContent:[g.title, g.author].filter(Boolean).join(" — ") || "(без названия)"}));
-    if(g.when) d.append(el("span", {textContent:" · "+g.when, style:"color:#ffb347;font-weight:bold"}));
+    if(g.when) d.append(el("span", {textContent:" · "+g.when, style:"color:var(--acc);font-weight:600"}));
     if(g.url){
         d.append(el("audio", {controls:true, preload:"none", src:g.url}),
-        el("a", {href:g.url, target:"_blank", textContent:"  Скачать "+(g.filename||"файл"), style:"color:#ffb347;font-size:.85rem"}));
+        el("a", {href:g.url, target:"_blank", textContent:"  Скачать "+(g.filename||"файл"), style:"font-size:.85rem"}));
     }
     s.append(d);
   });
 
   if((r.banned||[]).length){
-    s.append(el("h3", {textContent:"Не ставить", style:"margin:16px 0 4px;color:#ff9aa8"}));
+    s.append(el("h3", {textContent:"Не ставить", style:"margin:16px 0 4px;color:var(--hot)"}));
     r.banned.forEach(g => s.append(el("div", {className:"s", textContent:[g.title, g.author].filter(Boolean).join(" — ")})));
   }
   
