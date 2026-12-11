@@ -162,7 +162,7 @@ async function openAdmins(){
           if(!confirm("Удалить админа «" + a.name + "»?")) return;
           const res = await fetch(API_URL + "/api/admins/" + a.id, {method:"DELETE", headers:H()});
           if(res.status === 401){ close(); logout(); return; }
-          if(res.ok) refresh();
+          if(res.ok){ msg.textContent = "Админ удалён."; refresh(); }
           else msg.textContent = (await res.json().catch(() => ({}))).error || "Не получилось удалить";
         };
         row.append(rm);
