@@ -48,6 +48,16 @@ button:focus-visible,input:focus{outline:none;border-color:var(--acc);box-shadow
 .del{background:none;border:0;color:var(--dim);margin-top:16px;text-decoration:underline;font-size:.85rem;cursor:pointer}
 .del:hover{color:var(--hot)}
 .empty{color:var(--dim)}
+.adm{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:11px 0}
+.adm .nm{font-weight:600}
+.adm .tag{font-size:.72rem;color:var(--acc);border:1px solid rgba(255,209,102,.45);border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:middle}
+.adm .rm{background:none;border:0;color:var(--dim);text-decoration:underline;font-size:.85rem;cursor:pointer}
+.adm .rm:hover{color:var(--hot)}
+.addform{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:16px}
+.addform input{margin:0}
+.addform button{background:linear-gradient(135deg,var(--hot),#ff9f43);border:0;border-radius:11px;padding:10px 16px;font-weight:700;color:#1c1207;white-space:nowrap}
+.msg{font-size:.85rem;color:var(--dim);margin-top:8px}
+@media(max-width:560px){.addform{grid-template-columns:1fr}}
 a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(255,209,102,.35)}
 a:hover{border-bottom-color:var(--acc)}
 </style></head><body><main>
@@ -108,6 +118,7 @@ function draw(){
     const b = el("button", {textContent: t+" "+n, className: filter===k ? "on" : ""}); b.onclick = () => { filter = k; draw(); }; bar.append(b);
   });
   bar.append(el("button", {textContent:"Обновить", onclick:load}));
+  bar.append(el("button", {textContent:"Админы", onclick:openAdmins}));
   const list = $("list"); list.innerHTML = "";
   const shown = rows.filter(r => match(r,filter));
   if(!shown.length){ list.append(el("p", {className:"empty", textContent:"Здесь пока пусто."})); return; }
@@ -119,6 +130,60 @@ function draw(){
       el("div", {className:"p", textContent: r.note || (first ? [first.title, first.author].filter(Boolean).join(" — ") : "(без текста)")}));
     c.onclick = () => open(r); list.append(c);
   });
+}
+
+async function openAdmins(){
+  const s = $("sheet"); s.innerHTML = "";
+  const x = el("button", {className:"x", textContent:"×"}); x.onclick = close;
+  const list = el("div");
+  const nm = el("input", {placeholder:"Имя", maxLength:50});
+  const pw = el("input", {type:"password", placeholder:"Пароль", autocomplete:"new-password"});
+  const add = el("button", {textContent:"Добавить админа"});
+  const form = el("form", {className:"addform"}); form.append(nm, pw, add);
+  const msg = el("div", {className:"msg"});
+  s.append(x, el("h2", {textContent:"Админы"}),
+    el("p", {className:"empty", textContent:"Любой из этих паролей подходит для входа в админку."}),
+    list, form, msg);
+
+  async function refresh(){
+    const r = await fetch(API_URL + "/api/admins", {headers:H()});
+    if(r.status === 401){ close(); logout(); return; }
+    if(!r.ok){ msg.textContent = "Не удалось загрузить список"; return; }
+    const rows = await r.json();
+    list.innerHTML = "";
+    rows.forEach(a => {
+      const row = el("div", {className:"adm"});
+      const left = el("div", {}, el("span", {className:"nm", textContent:a.name}));
+      if(a.primary) left.append(el("span", {className:"tag", textContent:"основной"}));
+      row.append(left);
+      if(!a.primary){
+        const rm = el("button", {className:"rm", type:"button", textContent:"удалить"});
+        rm.onclick = async () => {
+          if(!confirm("Удалить админа «" + a.name + "»?")) return;
+          const res = await fetch(API_URL + "/api/admins/" + a.id, {method:"DELETE", headers:H()});
+          if(res.status === 401){ close(); logout(); return; }
+          if(res.ok) refresh();
+          else msg.textContent = (await res.json().catch(() => ({}))).error || "Не получилось удалить";
+        };
+        row.append(rm);
+      }
+      list.append(row);
+    });
+  }
+
+  form.onsubmit = async ev => {
+    ev.preventDefault(); msg.textContent = "";
+    const r = await fetch(API_URL + "/api/admins", {method:"POST", headers:H(),
+      body:JSON.stringify({name:nm.value, password:pw.value})});
+    if(r.status === 401){ close(); logout(); return; }
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok){ msg.textContent = j.error || "Не получилось добавить"; return; }
+    nm.value = ""; pw.value = ""; msg.textContent = "Готово, админ добавлен.";
+    refresh();
+  };
+
+  refresh();
+  $("modal").classList.add("show");
 }
 
 function open(r){

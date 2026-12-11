@@ -51,8 +51,25 @@ function openDb(dataDir) {
   db.exec(`
     create table if not exists requests (id text primary key, created_at text not null, grade text, note text,
       songs text not null, banned text not null, status text);
-    create table if not exists uploads (id text primary key, name text not null, size integer not null, created_at integer not null);`);
+    create table if not exists uploads (id text primary key, name text not null, size integer not null, created_at integer not null);
+    create table if not exists admins (id text primary key, name text not null, pass text not null, created_at text not null,
+      primary_admin integer not null default 0);`);
   return db;
+}
+
+// Пароли админов храним только в виде scrypt-хеша с солью
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(String(password), salt, 32);
+  return "scrypt$" + salt.toString("hex") + "$" + hash.toString("hex");
+}
+function verifyPassword(password, stored) {
+  const [alg, saltHex, hashHex] = String(stored || "").split("$");
+  if (alg !== "scrypt" || !saltHex || !hashHex) return false;
+  const expected = Buffer.from(hashHex, "hex");
+  if (!expected.length) return false;
+  const actual = crypto.scryptSync(String(password), Buffer.from(saltHex, "hex"), expected.length);
+  return crypto.timingSafeEqual(expected, actual);
 }
 
 function createApp(opts) {
@@ -69,10 +86,22 @@ function createApp(opts) {
     getRequest: db.prepare("select * from requests where id = ?"),
     setStatus: db.prepare("update requests set status = ? where id = ?"),
     dropRequest: db.prepare("delete from requests where id = ?"),
+    listAdmins: db.prepare("select id, name, pass, primary_admin from admins order by primary_admin desc, created_at"),
+    getAdmin: db.prepare("select * from admins where id = ?"),
+    addAdmin: db.prepare("insert into admins (id, name, pass, created_at, primary_admin) values (?, ?, ?, ?, 0)"),
+    dropAdmin: db.prepare("delete from admins where id = ? and primary_admin = 0"),
+    setAdminName: db.prepare("update admins set name = ? where id = ?"),
+    setAdminPass: db.prepare("update admins set pass = ? where id = ?"),
+    upsertPrimary: db.prepare(`insert into admins (id, name, pass, created_at, primary_admin)
+      values ('primary', 'Основной', ?, ?, 1)
+      on conflict(id) do update set name = excluded.name, pass = excluded.pass, primary_admin = 1`),
   };
 
+  // Основной пароль всегда берём из ADMIN_PASSWORD, поэтому его можно сменить
+  // на сервере и он не потеряется при перезапуске или деплое.
+  q.upsertPrimary.run(hashPassword(cfg.adminPassword), new Date().toISOString());
+
   const sign = exp => crypto.createHmac("sha256", cfg.secret).update(String(exp)).digest("base64url");
-  const sha = s => crypto.createHash("sha256").update(String(s)).digest();
   function requireAdmin(req) {
     const [exp, sig] = (req.headers.authorization || "").replace(/^Bearer /, "").split(".");
     const good = sig && Buffer.byteLength(sig) === Buffer.byteLength(sign(exp)) && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(sign(exp)));
@@ -154,12 +183,34 @@ function createApp(opts) {
       const f = failedLogins.get(ip);
       if (f && f.until > now && f.count >= 10) fail(429, "Слишком много попыток, подожди 15 минут");
       const {password} = await readJson(req);
-      if (!crypto.timingSafeEqual(sha(password), sha(cfg.adminPassword))) {
+      if (!q.listAdmins.all().some(a => verifyPassword(password, a.pass))) {
         failedLogins.set(ip, f && f.until > now ? {...f, count: f.count + 1} : {count: 1, until: now + 15 * 60e3});
         fail(401, "Неверный пароль");
       }
       const exp = now + cfg.tokenTtl;
       return [200, {token: exp + "." + sign(exp)}];
+    },
+    "GET /api/admins": async req => {
+      requireAdmin(req);
+      return [200, q.listAdmins.all().map(a => ({id: a.id, name: a.name, primary: !!a.primary_admin}))];
+    },
+    "POST /api/admins": async req => {
+      requireAdmin(req);
+      const b = await readJson(req);
+      const name = str(b.name, 50);
+      const password = String(b.password ?? "");
+      if (!name) fail(400, "Укажи имя админа");
+      if (password.length < 4) fail(400, "Пароль слишком короткий: минимум 4 символа");
+      if (password.length > 200) fail(400, "Слишком длинный пароль");
+      const id = crypto.randomUUID();
+      q.addAdmin.run(id, name, hashPassword(password), new Date().toISOString());
+      return [201, {id}];
+    },
+    "DELETE /api/admins/:id": async (req, id) => {
+      requireAdmin(req);
+      if (id === "primary") fail(400, "Основного админа удалить нельзя");
+      if (!q.dropAdmin.run(id).changes) fail(404, "Админ не найден");
+      return [200, {ok: true}];
     },
     "GET /api/requests": async req => {
       requireAdmin(req);
@@ -188,9 +239,12 @@ function createApp(opts) {
     try {
       const {pathname} = new URL(req.url, "http://x");
       const m = pathname.match(/^(\/api\/(?:uploads|requests))\/([0-9a-f-]{36})$/);
-      const route = m ? routes[req.method + " " + m[1] + "/:id"] : routes[req.method + " " + pathname];
+      const a = pathname.match(/^\/api\/admins\/([A-Za-z0-9-]{1,40})$/);
+      const route = m ? routes[req.method + " " + m[1] + "/:id"]
+        : a ? routes[req.method + " /api/admins/:id"]
+        : routes[req.method + " " + pathname];
       if (!route) fail(404, "Не найдено");
-      const [status, data] = await route(req, m && m[2]);
+      const [status, data] = await route(req, m ? m[2] : a ? a[1] : undefined);
       send(res, status, data);
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e);

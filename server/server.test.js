@@ -31,8 +31,8 @@ async function upload(s, bytes, name = "song.mp3", chunk = 3) {
   return id;
 }
 
-async function login(s) {
-  const r = await s.json("/api/login", "POST", {password: PASSWORD});
+async function login(s, password = PASSWORD) {
+  const r = await s.json("/api/login", "POST", {password});
   assert.equal(r.status, 200);
   return {Authorization: "Bearer " + (await r.json()).token};
 }
@@ -171,6 +171,32 @@ test("login is rate limited after repeated failures", async t => {
   for (let i = 0; i < 10; i++) await s.json("/api/login", "POST", {password: "wrong"});
   const r = await s.json("/api/login", "POST", {password: PASSWORD});
   assert.equal(r.status, 429);
+});
+
+test("extra admins can be added and removed, primary stays", async t => {
+  const s = await start(t);
+  const auth = await login(s);
+  const list = await (await s.call("/api/admins", {headers: auth})).json();
+  assert.deepEqual(list.map(a => a.name), ["Основной"]);
+  assert.equal(list[0].primary, true);
+
+  const created = await s.json("/api/admins", "POST", {name: "Петя", password: "petya-pass"}, auth);
+  assert.equal(created.status, 201);
+  const {id} = await created.json();
+  assert.equal((await s.json("/api/login", "POST", {password: "petya-pass"})).status, 200);
+  assert.equal((await (await s.call("/api/admins", {headers: auth})).json()).length, 2);
+
+  assert.equal((await s.call("/api/admins/primary", {method: "DELETE", headers: auth})).status, 400);
+  assert.equal((await s.call("/api/admins/" + id, {method: "DELETE", headers: auth})).status, 200);
+  assert.equal((await s.json("/api/login", "POST", {password: "petya-pass"})).status, 401);
+  assert.equal((await s.call("/api/admins", {headers: auth})).status, 200);
+});
+
+test("short admin passwords are refused", async t => {
+  const s = await start(t);
+  const auth = await login(s);
+  assert.equal((await s.json("/api/admins", "POST", {name: "A", password: "123"}, auth)).status, 400);
+  assert.equal((await s.json("/api/admins", "POST", {name: "", password: "long-enough"}, auth)).status, 400);
 });
 
 test("admin sets and clears status", async t => {
