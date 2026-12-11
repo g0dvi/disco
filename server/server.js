@@ -216,6 +216,10 @@ if (require.main === module) {
   for (const k of ["DATA_DIR", "ADMIN_PASSWORD", "SECRET", "PUBLIC_URL"]) if (!env[k]) { console.error("Не задана переменная " + k); process.exit(1); }
   const app = createApp({dataDir: env.DATA_DIR, adminPassword: env.ADMIN_PASSWORD, secret: env.SECRET, publicUrl: env.PUBLIC_URL.replace(/\/$/, "")});
   const port = Number(env.PORT || 8080);
+  // Не рвать долгие загрузки и не закрывать keep-alive соединения раньше Caddy
+  app.server.requestTimeout = 0;
+  app.server.keepAliveTimeout = 65_000;
+  app.server.headersTimeout = 66_000;
   app.server.listen(port, "127.0.0.1", () => console.log("disco: слушаю 127.0.0.1:" + port));
   app.cleanup();
   setInterval(() => app.cleanup(), 3600e3).unref();

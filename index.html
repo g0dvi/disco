@@ -135,12 +135,21 @@ function startUpload(d){
   d.up = null; ui.hidden = !file;
   if(!file) return;
   const st = d.up = {file, id:null, sent:0, parts:new Map(), done:false, error:null, cancelled:false};
+  let lastPaint = 0;
   st.show = (text, cls) => {
     if(d.up !== st) return;
     ui.className = "up " + (cls || "");
     ui.querySelector("span").textContent = text;
     let inflight = 0; for (const v of st.parts.values()) inflight += v;
     ui.querySelector("i").style.width = Math.floor((st.sent + inflight) / file.size * 100) + "%";
+  };
+  // Не дёргаем DOM на каждый сетевой пакет — только 4 раза в секунду
+  st.paint = () => {
+    const now = performance.now();
+    if(now - lastPaint < 250) return;
+    lastPaint = now;
+    let inflight = 0; for (const v of st.parts.values()) inflight += v;
+    st.show("Загружаю… " + Math.min(99, Math.floor((st.sent + inflight) / file.size * 100)) + "%");
   };
   if(file.size > MAX_FILE){ st.error = "Файл «"+file.name+"» больше 200 МБ"; st.show(st.error, "fail"); st.promise = Promise.resolve(); return; }
   enqueue(st);
@@ -194,7 +203,7 @@ function sendChunk(st, start, end){
     x.open("PATCH", API_URL + "/api/uploads/" + st.id);
     x.setRequestHeader("Upload-Offset", start);
     x.timeout = 120000;
-    x.upload.onprogress = e => { st.parts.set(start, e.loaded); st.show("Загружаю… " + Math.floor((st.sent + [...st.parts.values()].reduce((a, b) => a + b, 0)) / st.file.size * 100) + "%"); };
+    x.upload.onprogress = e => { st.parts.set(start, e.loaded); st.paint(); };
     x.onload = () => {
       st.parts.delete(start);
       let j = {}; try { j = JSON.parse(x.responseText); } catch(e) {}
