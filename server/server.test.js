@@ -101,10 +101,17 @@ test("uploads stop when the disk is nearly full", async t => {
 
 test("submit works without a grade", async t => {
   const s = await start(t);
-  const r = await submit(s, {grade: ""});
+  const r = await submit(s, {grade: "", note: "без класса"});
   assert.equal(r.status, 200, await r.clone().text());
   const rows = await (await s.call("/api/requests", {headers: await login(s)})).json();
   assert.equal(rows[0].grade, null);
+});
+
+test("empty submit is refused", async t => {
+  const s = await start(t);
+  const r = await submit(s, {grade: "", note: "", songs: [], banned: []});
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /пустая/);
 });
 
 test("submit refuses an unfinished upload", async t => {
@@ -169,7 +176,7 @@ test("login is rate limited after repeated failures", async t => {
 
 test("admin sets and clears status", async t => {
   const s = await start(t);
-  await submit(s, {});
+  await submit(s, {note: "заявка"});
   const auth = await login(s);
   const [row] = await (await s.call("/api/requests", {headers: auth})).json();
   assert.equal((await s.json("/api/requests/" + row.id, "PATCH", {status: "ok"}, auth)).status, 200);

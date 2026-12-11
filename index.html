@@ -90,11 +90,29 @@ a:hover{border-bottom-color:var(--acc)}
 <script>
 // API на том же домене, что и сайт (bratoyd.fun)
 const API_URL = "";
-const CHUNK = 4*1024*1024, MAX_FILE = 200*1024*1024;
+const CHUNK = 8*1024*1024, MAX_FILE = 200*1024*1024, PARALLEL = 3;
 
-// Файл начинает грузиться сразу после выбора, по одному за раз, кусками по 4 МБ.
+// Файл начинает грузиться сразу после выбора, до трёх файлов одновременно, кусками по 8 МБ.
 // Если связь оборвалась, повторяется только последний кусок.
-let queue = Promise.resolve();
+let activeUploads = 0;
+const uploadQueue = [];
+function enqueue(st){
+  st.error = null; st.show("Ждёт очереди…");
+  st.promise = new Promise((resolve, reject) => {
+    const run = () => {
+      activeUploads++;
+      Promise.resolve()
+        .then(() => st.cancelled || sendFile(st))
+        .then(resolve, reject)
+        .finally(() => {
+          activeUploads--;
+          const next = uploadQueue.shift();
+          if(next) next();
+        });
+    };
+    if(activeUploads < PARALLEL) run(); else uploadQueue.push(run);
+  });
+}
 function startUpload(d){
   if(d.up) d.up.cancelled = true;
   const file = d.querySelector(".f").files[0], ui = d.querySelector(".up");
@@ -108,10 +126,6 @@ function startUpload(d){
   };
   if(file.size > MAX_FILE){ st.error = "Файл «"+file.name+"» больше 200 МБ"; st.show(st.error, "fail"); st.promise = Promise.resolve(); return; }
   enqueue(st);
-}
-function enqueue(st){
-  st.error = null; st.show("Ждёт очереди…");
-  st.promise = queue = queue.then(() => st.cancelled || sendFile(st));
 }
 async function sendFile(st){
   const f = st.file;
@@ -207,7 +221,9 @@ document.getElementById("addban").onclick = () => { addBan(); bans.lastChild.que
 
 function say(t, c){ msg.textContent = t; msg.className = c || ""; }
 
+let sending = false;
 document.getElementById("send").onclick = async function(){
+  if(sending) return;
   const note = document.getElementById("note").value.trim();
   const rows = [...box.children].map(r => ({
     title: r.querySelector(".t").value.trim(),
@@ -218,6 +234,13 @@ document.getElementById("send").onclick = async function(){
   
   const banned = [...bans.children].map(r => ({title:r.querySelector(".t").value.trim(), author:r.querySelector(".a").value.trim()})).filter(r => r.title || r.author);
 
+  if(!note && !rows.length && !banned.length){
+    say("Добавь хотя бы одну песню или напиши пожелание.", "err");
+    box.scrollIntoView({behavior:"smooth", block:"center"});
+    return;
+  }
+
+  sending = true;
   this.disabled = true; say("Отправляю…");
   
   try {
@@ -252,6 +275,7 @@ document.getElementById("send").onclick = async function(){
   } catch(e) { 
     say(e.message, "err"); 
   }
+  sending = false;
   this.disabled = false;
 };
 </script></body></html>

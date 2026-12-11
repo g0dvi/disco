@@ -79,6 +79,7 @@ function createApp(opts) {
   }
 
   const failedLogins = new Map();
+  const submitTimes = new Map();
   const clientIp = req => (req.headers["x-forwarded-for"] || "").split(",").pop().trim() || req.socket.remoteAddress;
 
   const tmpPath = id => path.join(tmpDir, id);
@@ -135,6 +136,12 @@ function createApp(opts) {
         return {title: str(s.title), author: str(s.author), when: str(s.when, 50), file, filename: u ? u.name : null};
       });
       const banned = body.banned.map(b => ({title: str(b.title), author: str(b.author)}));
+      const hasContent = songs.some(s => s.title || s.author || s.file) || str(body.note) || banned.some(b => b.title || b.author);
+      if (!hasContent) fail(400, "Заявка пустая: добавь хотя бы одну песню или напиши пожелание.");
+      const ip = clientIp(req), now = Date.now();
+      const times = (submitTimes.get(ip) || []).filter(t => now - t < 60e3);
+      if (times.length >= 30) fail(429, "Слишком много заявок подряд, подожди минуту");
+      times.push(now); submitTimes.set(ip, times);
       q.addRequest.run(crypto.randomUUID(), new Date().toISOString(), grade, str(body.note, 5000), JSON.stringify(songs), JSON.stringify(banned));
       return [200, {ok: true}];
     },
