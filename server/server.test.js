@@ -63,13 +63,12 @@ test("file uploads in chunks and reports its offset", async t => {
   assert.deepEqual(fs.readFileSync(path.join(s.dataDir, "tmp", id)), bytes);
 });
 
-test("chunk at the wrong offset is refused with the real offset", async t => {
+test("chunks can arrive out of order (parallel upload)", async t => {
   const s = await start(t);
-  const {id} = await (await s.json("/api/uploads", "POST", {name: "a.mp3", size: 10})).json();
-  await s.call("/api/uploads/" + id, {method: "PATCH", headers: {"Upload-Offset": "0"}, body: "abcd"});
-  const r = await s.call("/api/uploads/" + id, {method: "PATCH", headers: {"Upload-Offset": "2"}, body: "xx"});
-  assert.equal(r.status, 409);
-  assert.equal((await r.json()).offset, 4);
+  const {id} = await (await s.json("/api/uploads", "POST", {name: "a.mp3", size: 8})).json();
+  assert.equal((await s.call("/api/uploads/" + id, {method: "PATCH", headers: {"Upload-Offset": "4"}, body: "efgh"})).status, 200);
+  assert.equal((await s.call("/api/uploads/" + id, {method: "PATCH", headers: {"Upload-Offset": "0"}, body: "abcd"})).status, 200);
+  assert.equal(fs.readFileSync(path.join(s.dataDir, "tmp", id)).toString(), "abcdefgh");
 });
 
 test("chunk past the declared size is refused and not written", async t => {

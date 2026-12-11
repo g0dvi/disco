@@ -34,6 +34,7 @@ function readBody(req, limit) {
     });
     req.on("end", () => resolve(Buffer.concat(parts)));
     req.on("error", reject);
+    req.on("aborted", () => reject(new HttpError(400, "Загрузка прервана")));
   });
 }
 
@@ -109,10 +110,13 @@ function createApp(opts) {
     },
     "PATCH /api/uploads/:id": async (req, id) => {
       const u = uploadOf(id);
-      const offset = fs.statSync(tmpPath(u.id)).size;
-      if (Number(req.headers["upload-offset"]) !== offset) { req.resume(); fail(409, "Сдвиг не совпадает", {offset}); }
+      const offset = Number(req.headers["upload-offset"]);
+      if (!Number.isSafeInteger(offset) || offset < 0 || offset > u.size) { req.resume(); fail(400, "Неверный сдвиг"); }
       const chunk = await readBody(req, Math.min(cfg.chunkMax, u.size - offset));
-      fs.appendFileSync(tmpPath(u.id), chunk);
+      const file = tmpPath(u.id);
+      const fd = fs.openSync(file, "r+");
+      try { fs.writeSync(fd, chunk, 0, chunk.length, offset); }
+      finally { fs.closeSync(fd); }
       return [200, {offset: offset + chunk.length}];
     },
     "POST /api/submit": async req => {

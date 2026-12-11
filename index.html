@@ -90,10 +90,10 @@ a:hover{border-bottom-color:var(--acc)}
 <script>
 // API на том же домене, что и сайт (bratoyd.fun)
 const API_URL = "";
-const CHUNK = 8*1024*1024, MAX_FILE = 200*1024*1024, PARALLEL = 3;
+const CHUNK = 8*1024*1024, MAX_FILE = 200*1024*1024, FILE_PARALLEL = 3, CHUNKS_PER_FILE = 6, MAX_CONNECTIONS = 6;
 
-// Файл начинает грузиться сразу после выбора, до трёх файлов одновременно, кусками по 8 МБ.
-// Если связь оборвалась, повторяется только последний кусок.
+// Куски одного файла уходят параллельно, по нескольку соединений сразу.
+// Это убирает ожидание ответа сервера после каждого куска и сильно ускоряет загрузку.
 let activeUploads = 0;
 const uploadQueue = [];
 function enqueue(st){
@@ -110,19 +110,36 @@ function enqueue(st){
           if(next) next();
         });
     };
-    if(activeUploads < PARALLEL) run(); else uploadQueue.push(run);
+    if(activeUploads < FILE_PARALLEL) run(); else uploadQueue.push(run);
   });
 }
+
+// Общий лимит одновременных запросов на сервер (браузер всё равно держит ~6 на HTTP/1.1)
+let activeChunks = 0;
+const chunkQueue = [];
+function withSlot(fn){
+  return new Promise((resolve, reject) => {
+    const run = () => {
+      activeChunks++;
+      Promise.resolve().then(fn).then(resolve, reject)
+        .finally(() => { activeChunks--; const next = chunkQueue.shift(); if(next) next(); });
+    };
+    if(activeChunks < MAX_CONNECTIONS) run(); else chunkQueue.push(run);
+  });
+}
+
 function startUpload(d){
   if(d.up) d.up.cancelled = true;
   const file = d.querySelector(".f").files[0], ui = d.querySelector(".up");
   d.up = null; ui.hidden = !file;
   if(!file) return;
-  const st = d.up = {file, id:null, sent:0, inflight:0, done:false, error:null, cancelled:false};
+  const st = d.up = {file, id:null, sent:0, parts:new Map(), done:false, error:null, cancelled:false};
   st.show = (text, cls) => {
+    if(d.up !== st) return;
     ui.className = "up " + (cls || "");
     ui.querySelector("span").textContent = text;
-    ui.querySelector("i").style.width = Math.floor((st.sent + st.inflight) / file.size * 100) + "%";
+    let inflight = 0; for (const v of st.parts.values()) inflight += v;
+    ui.querySelector("i").style.width = Math.floor((st.sent + inflight) / file.size * 100) + "%";
   };
   if(file.size > MAX_FILE){ st.error = "Файл «"+file.name+"» больше 200 МБ"; st.show(st.error, "fail"); st.promise = Promise.resolve(); return; }
   enqueue(st);
@@ -130,51 +147,63 @@ function startUpload(d){
 async function sendFile(st){
   const f = st.file;
   try {
-    if(st.id){
-      const r = await fetch(API_URL + "/api/uploads/" + st.id);
-      if(r.status === 404){ st.id = null; st.sent = 0; } else if(r.ok) st.sent = (await r.json()).offset;
-    }
-    if(!st.id){
-      const r = await fetch(API_URL + "/api/uploads", {method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({name:f.name, size:f.size, type:f.type})});
-      const j = await r.json().catch(() => ({}));
-      if(!r.ok) throw new Error(j.error || "Сервер не принял файл");
-      st.id = j.id;
-    }
-    let fails = 0;
-    while(st.sent < f.size && !st.cancelled){
-      try { st.sent = await sendChunk(st); fails = 0; }
-      catch(e) {
-        st.inflight = 0;
-        if(e.fatal || ++fails > 5) throw e;
-        st.show("Связь прервалась, продолжаю…");
-        await new Promise(r => setTimeout(r, 1000 * fails * fails));
+    const r = await fetch(API_URL + "/api/uploads", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name:f.name, size:f.size, type:f.type})});
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(j.error || "Сервер не принял файл");
+    st.id = j.id;
+
+    const total = Math.max(1, Math.ceil(f.size / CHUNK));
+    let next = 0;
+    const worker = async () => {
+      while(!st.cancelled){
+        const i = next++;
+        if(i >= total) return;
+        const start = i * CHUNK, end = Math.min(start + CHUNK, f.size);
+        await putChunk(st, start, end);
+        if(st.cancelled) return;
+        st.sent += end - start;
+        st.parts.delete(start);
+        st.show("Загружаю… " + Math.floor(st.sent / f.size * 100) + "%");
       }
-    }
-    st.done = !st.cancelled; st.show("Загружено ✓", "done");
+    };
+    const workers = Math.min(CHUNKS_PER_FILE, total);
+    await Promise.all(Array.from({length: workers}, worker));
+    if(!st.cancelled){ st.done = true; st.show("Загружено ✓", "done"); }
   } catch(e) {
     st.error = "Не загрузился файл «"+f.name+"»: "+e.message;
     st.show(st.error + ". Нажми «Отправить», попробую ещё раз.", "fail");
   }
 }
-function sendChunk(st){
+async function putChunk(st, start, end){
+  let fails = 0;
+  for(;;){
+    if(st.cancelled) return;
+    try { await withSlot(() => sendChunk(st, start, end)); return; }
+    catch(e) {
+      if(e.fatal || ++fails > 5) throw e;
+      st.show("Связь прервалась, продолжаю…");
+      await new Promise(r => setTimeout(r, 1000 * fails * fails));
+    }
+  }
+}
+function sendChunk(st, start, end){
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open("PATCH", API_URL + "/api/uploads/" + st.id);
-    x.setRequestHeader("Upload-Offset", st.sent);
+    x.setRequestHeader("Upload-Offset", start);
     x.timeout = 120000;
-    x.upload.onprogress = e => { st.inflight = e.loaded; st.show("Загружаю… " + Math.floor((st.sent + e.loaded) / st.file.size * 100) + "%"); };
+    x.upload.onprogress = e => { st.parts.set(start, e.loaded); st.show("Загружаю… " + Math.floor((st.sent + [...st.parts.values()].reduce((a, b) => a + b, 0)) / st.file.size * 100) + "%"); };
     x.onload = () => {
-      st.inflight = 0;
+      st.parts.delete(start);
       let j = {}; try { j = JSON.parse(x.responseText); } catch(e) {}
-      // 409: сервер уже получил другой объём — продолжаем с его места
-      if((x.status === 200 || x.status === 409) && Number.isInteger(j.offset)) return resolve(j.offset);
+      if(x.status === 200) return resolve();
       const err = new Error(j.error || "ошибка " + x.status);
       err.fatal = x.status >= 400 && x.status < 500 && x.status !== 408 && x.status !== 429;
       reject(err);
     };
-    x.onerror = x.ontimeout = () => reject(new Error("нет связи"));
-    x.send(st.file.slice(st.sent, st.sent + CHUNK));
+    x.onerror = x.ontimeout = () => { st.parts.delete(start); reject(new Error("нет связи")); };
+    x.send(st.file.slice(start, end));
   });
 }
 
