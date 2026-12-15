@@ -52,6 +52,8 @@ button:disabled{opacity:.55;cursor:wait;transform:none}
 .up.fail{color:#ff8fa0}.up.fail .bar i{background:var(--hot)}
 a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(255,209,102,.35)}
 a:hover{border-bottom-color:var(--acc)}
+.notice{display:flex;align-items:center;gap:10px;margin:0 0 22px;padding:12px 16px;border-radius:14px;background:rgba(255,209,102,.08);border:1px solid rgba(255,209,102,.3);color:var(--txt);font-size:.95rem}
+.notice b{color:var(--acc)}
 .contact{margin-top:40px;background:linear-gradient(160deg,var(--card),#0c1a2a);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow)}
 .contact h2{margin:0 0 4px;font-size:1.15rem}
 .contact p{margin:0 0 15px;color:var(--dim);font-size:.95rem}
@@ -63,6 +65,7 @@ a:hover{border-bottom-color:var(--acc)}
   <span class="badge">🎧 Школьная дискотека</span>
   <h1>Что поставим на <span>дискотеке?</span></h1>
   <p class="sub">Это анонимно. Пиши названия и исполнителей, прикладывай файлы — а если песен несколько, нажми «Добавить файлы» и выбери сразу все.</p>
+  <p class="notice">🎓 <span><b>Дискотека только для 8–11 классов.</b> Заявки от младших не рассматриваются.</span></p>
 </div>
 
 <label for="note">Пожелания <span class="dim">(необязательно)</span></label>
@@ -79,8 +82,8 @@ a:hover{border-bottom-color:var(--acc)}
 <button class="main" id="send" type="button">Отправить</button>
 <div id="msg" role="status"></div>
 <div class="contact">
-  <h2>Обратная связь</h2>
-  <p>Есть вопрос или идея по дискотеке? Напиши нам.</p>
+  <h2>Обо мне</h2>
+  <p>Я организатор дискотеки. Хочешь, чтобы песня точно попала в плейлист? Пришли её мне напрямую в Telegram или на почту — добавлю сам. Ну и по любым вопросам и идеям тоже пиши.</p>
   <div class="links">
     <a href="https://t.me/g0dvi" target="_blank" rel="noopener">✈️ Telegram&nbsp; @g0dvi</a>
     <a href="mailto:i@godvi.ru">✉️ i@godvi.ru</a>
