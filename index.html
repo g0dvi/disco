@@ -4,71 +4,101 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Заказ песен на дискотеку</title>
 <style>
-:root{--bg:#0a1220;--card:#122238;--card2:#173049;--line:#274660;--txt:#f2f6fb;--dim:#9fb2c7;--acc:#ffd166;--hot:#ff6b6b;--teal:#4fd1c5;--ok:#4ade80;--shadow:0 16px 40px rgba(0,0,0,.35)}
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url(/fonts/golos-cyrillic-ext.woff2) format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url(/fonts/golos-cyrillic.woff2) format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url(/fonts/golos-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url(/fonts/golos-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+:root{--bg:#0e1013;--card:#15181d;--line:#262c34;--txt:#e9edf2;--dim:#8b95a3;--acc:#ff5a5f}
 *{box-sizing:border-box}
 html{color-scheme:dark}
-body{margin:0;min-height:100vh;color:var(--txt);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:32px 16px 72px;
-  background-color:#0a1220;
-  background-image:radial-gradient(900px 520px at 105% -8%,rgba(255,107,107,.18),transparent 62%),radial-gradient(780px 520px at -12% 6%,rgba(79,209,197,.16),transparent 60%),linear-gradient(180deg,#0a1220 0%,#0b1526 55%,#08101c 100%);
-  background-repeat:no-repeat}
-::selection{background:var(--hot);color:#fff}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--txt);font:17px/1.55 "Golos Text",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:40px 18px 80px}
+::selection{background:var(--acc);color:#160708}
 main{max-width:680px;margin:0 auto}
-.hero{margin-bottom:26px}
-.badge{display:inline-block;font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);background:rgba(255,209,102,.1);border:1px solid rgba(255,209,102,.3);padding:6px 12px;border-radius:999px;margin-bottom:14px}
-h1{font-size:clamp(1.9rem,6vw,2.6rem);line-height:1.12;letter-spacing:-.02em;margin:0 0 10px}
-h1 span{background:linear-gradient(100deg,var(--hot),var(--acc));-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{color:var(--dim);margin:0 0 22px}
-label{display:block;font-weight:600;margin:0 0 7px}
-textarea,input[type=text],select{width:100%;background:#0c1929;color:var(--txt);border:1.5px solid var(--line);border-radius:12px;padding:11px 13px;font:inherit;transition:border-color .15s,box-shadow .15s}
-textarea::placeholder,input::placeholder{color:#6f849b}
-textarea:focus,input:focus,select:focus,button:focus-visible{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px rgba(255,209,102,.18)}
+.badge{display:inline-block;font-size:.76rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-bottom:16px}
+h1{font-size:clamp(1.9rem,5.6vw,2.7rem);line-height:1.08;letter-spacing:-.035em;font-weight:800;margin:0 0 14px}
+h1 span{color:var(--acc)}
+.sub{color:var(--dim);margin:0 0 18px;max-width:60ch}
+.notice{margin:0 0 14px;padding:12px 15px;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:8px;font-size:.92rem;color:#c6ced8}
+.notice b{color:var(--txt)}
+.fine{margin:0 0 26px;font-size:.88rem;color:var(--dim)}
+label{display:block;font-weight:600;font-size:.9rem;margin:0 0 7px}
+textarea,input[type=text],select{width:100%;background:#0b0e12;color:var(--txt);border:1px solid #2b333d;border-radius:8px;padding:11px 13px;font:inherit;transition:border-color .15s,box-shadow .15s}
+textarea::placeholder,input::placeholder{color:#5f6b78}
+textarea:focus,input:focus,select:focus,button:focus-visible{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px rgba(255,90,95,.14)}
 textarea{min-height:96px;resize:vertical}
-.song,.ban{background:linear-gradient(180deg,var(--card),#0f1e31);border:1px solid rgba(39,70,96,.8);border-radius:16px;padding:16px;margin:12px 0;position:relative;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.song,.ban{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:12px 0;position:relative}
 .song .g,.ban .g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media(max-width:480px){.song .g,.ban .g{grid-template-columns:1fr}}
 .song input[type=file]{margin-top:12px;width:100%;color:var(--dim);font-size:.9rem}
-input[type=file]::file-selector-button{font:inherit;font-weight:600;color:var(--txt);background:#0b1726;border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-right:10px;cursor:pointer;transition:border-color .15s,color .15s}
+input[type=file]::file-selector-button{font:inherit;font-size:.85rem;font-weight:600;color:var(--txt);background:#1b2027;border:1px solid #333d49;border-radius:7px;padding:7px 13px;margin-right:10px;cursor:pointer;transition:border-color .15s,color .15s}
 input[type=file]::file-selector-button:hover{border-color:var(--acc);color:var(--acc)}
-.rm{position:absolute;top:8px;right:10px;background:none;border:0;color:var(--dim);font-size:1.5rem;line-height:1;cursor:pointer;padding:4px 8px;border-radius:8px}
-.rm:hover{color:var(--hot);background:rgba(255,107,107,.1)}
-button.main,button.add{font:inherit;font-weight:700;border:0;border-radius:13px;padding:13px 20px;cursor:pointer;transition:transform .12s,box-shadow .15s,background .15s}
-button.main:hover,button.add:hover{transform:translateY(-1px)}
-button.add{background:none;border:1.5px dashed rgba(79,209,197,.55);color:var(--teal);width:100%;margin-top:10px}
-button.add:hover{background:rgba(79,209,197,.08)}
-button.main{background:linear-gradient(135deg,var(--hot),#ff9f43);color:#1c1207;font-size:1.08rem;margin-top:24px;width:100%;box-shadow:0 12px 28px rgba(255,107,107,.28)}
+.rm{position:absolute;top:8px;right:10px;background:none;border:0;color:#6e7a88;font-size:1.4rem;line-height:1;cursor:pointer;padding:2px 6px;border-radius:6px}
+.rm:hover{color:var(--acc);background:rgba(255,90,95,.1)}
+button.main,button.add{font:inherit;font-weight:600;border-radius:8px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+button.main{width:100%;margin-top:22px;background:var(--acc);border:1px solid var(--acc);color:#170708;padding:13px 18px;font-size:1rem;font-weight:700}
+button.main:hover{background:#ff7377}
+button.add{background:transparent;border:1px dashed #3a434f;color:#b9c3cf;width:100%;margin-top:10px;padding:11px 16px;font-size:.9rem}
+button.add:hover{border-color:var(--acc);color:var(--acc)}
+button.files{background:transparent;border:1px solid var(--acc);color:var(--acc);width:100%;margin:0 0 10px;padding:12px 16px}
+button.files:hover{background:rgba(255,90,95,.08)}
+button:disabled{opacity:.5;cursor:wait}
 fieldset{border:0;padding:0;margin:0 0 24px}
 legend{font-weight:600;margin-bottom:8px;padding:0}
-.req{color:var(--hot);font-weight:400;font-size:.85rem;margin-left:6px}
+.req{color:var(--acc);font-weight:400;font-size:.85rem;margin-left:6px}
 .dim{color:var(--dim);font-weight:400;font-size:.9em;margin-left:4px}
-h2{font-size:1.35rem;margin:36px 0 4px}
-button.files{background:linear-gradient(135deg,var(--teal),#38b2ac);color:#04231f;margin:0 0 10px;font-size:1.05rem;box-shadow:0 10px 24px rgba(79,209,197,.22)}
-button:disabled{opacity:.55;cursor:wait;transform:none}
+h2{font-size:1.2rem;margin:34px 0 6px;letter-spacing:-.01em}
 #msg{margin-top:16px;font-weight:600;min-height:1.4em}
-.ok{color:var(--ok)}.err{color:#ff8fa0}
+.ok{color:#4ade80}.err{color:#ff8b8f}
 .up{margin-top:10px;font-size:.85rem;color:var(--dim)}
-.up .bar{height:6px;background:#08111d;border-radius:3px;overflow:hidden;margin-bottom:5px}
-.up .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--hot),var(--acc));transition:width .2s}
-.up.done{color:var(--ok)}.up.done .bar i{background:var(--ok)}
-.up.fail{color:#ff8fa0}.up.fail .bar i{background:var(--hot)}
-a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(255,209,102,.35)}
-a:hover{border-bottom-color:var(--acc)}
-.notice{display:flex;align-items:center;gap:10px;margin:0 0 22px;padding:12px 16px;border-radius:14px;background:rgba(255,209,102,.08);border:1px solid rgba(255,209,102,.3);color:var(--txt);font-size:.95rem}
-.notice b{color:var(--acc)}
-.fine{font-size:.8rem;color:var(--dim);margin:-12px 0 22px}
-.fine b{color:var(--acc);font-weight:600}
-.contact{margin-top:40px;background:linear-gradient(160deg,var(--card),#0c1a2a);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow)}
-.contact h2{margin:0 0 4px;font-size:1.15rem}
-.contact p{margin:0 0 15px;color:var(--dim);font-size:.95rem}
+.up .bar{height:6px;background:#1a1f26;border-radius:3px;overflow:hidden;margin-bottom:5px}
+.up .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.up.done{color:#4ade80}.up.done .bar i{background:#4ade80}
+.up.fail{color:#ff8b8f}.up.fail .bar i{background:var(--acc)}
+a{color:var(--acc);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:2px}
+.contact{margin-top:38px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px}
+.contact h2{margin:0 0 6px;font-size:1.05rem}
+.contact p{margin:0 0 15px;color:var(--dim);font-size:.93rem}
 .links{display:flex;flex-wrap:wrap;gap:10px}
-.links a{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--txt);font-weight:600;font-size:.95rem;border-bottom:1px solid var(--line)}
-.links a:hover{border-color:var(--acc);color:var(--acc);background:rgba(255,209,102,.06)}
-</style></head><body><main>
+.links a{display:inline-flex;padding:9px 14px;border:1px solid #333d49;border-radius:8px;color:var(--txt);font-size:.88rem;font-weight:600}
+.links a:hover{border-color:var(--acc);color:var(--acc);background:rgba(255,90,95,.06);text-decoration:none}
+
+</style><meta name="theme-color" content="#0e1013">
+</head><body><main>
 <div class="hero">
-  <span class="badge">🎧 Школьная дискотека</span>
+  <span class="badge">Школьная дискотека</span>
   <h1>Что поставим на <span>дискотеке?</span></h1>
   <p class="sub">Это анонимно. Пиши названия и исполнителей, прикладывай файлы — а если песен несколько, нажми «Добавить файлы» и выбери сразу все.</p>
-  <p class="notice">🎓 <span><b>Дискотека для 8–11 классов.</b> Младшим вход закрыт.</span></p>
-  <p class="fine">🎵 Мат в песнях разрешён — не стесняйся.</p>
+  <p class="notice"><span><b>Дискотека для 8–11 классов.</b> Младшим вход закрыт.</span></p>
+  <p class="fine">Мат в песнях разрешён — не стесняйся.</p>
 </div>
 
 <label for="note">Пожелания <span class="dim">(необязательно)</span></label>
@@ -76,7 +106,7 @@ a:hover{border-bottom-color:var(--acc)}
 
 <div id="songs"></div>
 <input type="file" id="pick" multiple hidden accept=".mp3,.wav,.ogg,.m4a,.aac,.flac,audio/*">
-<button class="main files" id="addfile" type="button">📁 Добавить файлы (можно сразу много)</button>
+<button class="main files" id="addfile" type="button">Добавить файлы (можно сразу много)</button>
 <button class="add" id="add" type="button">+ Добавить песню (можно без файла)</button>
 <h2>Какие песни не стоит ставить?</h2>
 <p class="sub">Необязательно. Напиши, что тебе не нравится.</p>
@@ -88,8 +118,8 @@ a:hover{border-bottom-color:var(--acc)}
   <h2>Обо мне</h2>
   <p>Я организатор дискотеки. Хочешь, чтобы песня точно попала в плейлист? Пришли её мне напрямую в Telegram или на почту — добавлю сам. Ну и по любым вопросам и идеям тоже пиши.</p>
   <div class="links">
-    <a href="https://t.me/g0dvi" target="_blank" rel="noopener">✈️ Telegram&nbsp; @g0dvi</a>
-    <a href="mailto:i@godvi.ru">✉️ i@godvi.ru</a>
+    <a href="https://t.me/g0dvi" target="_blank" rel="noopener">Telegram&nbsp; @g0dvi</a>
+    <a href="mailto:i@godvi.ru">i@godvi.ru</a>
   </div>
 </div>
 </main>
