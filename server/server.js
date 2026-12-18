@@ -58,6 +58,7 @@ function openDb(dataDir) {
       admin_name text not null, action text not null, old_value text, new_value text, created_at text not null);
     create table if not exists messages (id text primary key, request_id text, admin_id text not null,
       admin_name text not null, text text not null, created_at text not null);
+    create table if not exists settings (key text primary key, value text not null);
     create index if not exists idx_history_request on request_history (request_id, created_at);
     create index if not exists idx_messages_request on messages (request_id, created_at);`);
   return db;
@@ -108,6 +109,8 @@ function createApp(opts) {
     listGeneralMessages: db.prepare("select * from messages where request_id is null order by created_at, rowid"),
     listRequestMessages: db.prepare("select * from messages where request_id = ? order by created_at, rowid"),
     dropMessages: db.prepare("delete from messages where request_id = ?"),
+    getSetting: db.prepare("select value from settings where key = ?"),
+    setSetting: db.prepare("insert into settings (key, value) values (?, ?) on conflict(key) do update set value = excluded.value"),
   };
 
   // Основной пароль всегда берём из ADMIN_PASSWORD, поэтому его можно сменить
@@ -140,9 +143,26 @@ function createApp(opts) {
     return u;
   }
 
+  // Ручной режим тех.работ: админ включает его из панели, форма заказа при этом закрыта,
+  // а публичный сайт показывает заглушку (см. /api/health).
+  const isMaint = () => (q.getSetting.get("maintenance") || {}).value === "1";
+  const notMaint = () => { if (isMaint()) fail(503, "Сайт на технических работах — заявки сейчас не принимаются, зайди позже"); };
+
   const routes = {
-    "GET /api/health": async () => [200, {ok: true}],
+    "GET /api/health": async () => [200, {ok: true, maintenance: isMaint()}],
+    "GET /api/admin/maintenance": async req => {
+      requireAdmin(req);
+      return [200, {enabled: isMaint()}];
+    },
+    "POST /api/admin/maintenance": async req => {
+      requireAdmin(req);
+      const {enabled} = await readJson(req);
+      if (typeof enabled !== "boolean") fail(400, "Неверное значение");
+      q.setSetting.run("maintenance", enabled ? "1" : "0");
+      return [200, {enabled}];
+    },
     "POST /api/uploads": async req => {
+      notMaint();
       const {name, size} = await readJson(req);
       if (typeof name !== "string" || !AUDIO.test(name)) fail(400, "Можно загружать только аудиофайлы");
       if (!Number.isSafeInteger(size) || size <= 0) fail(400, "Пустой файл");
@@ -159,6 +179,7 @@ function createApp(opts) {
       return [200, {offset: fs.statSync(tmpPath(u.id)).size, size: u.size}];
     },
     "PATCH /api/uploads/:id": async (req, id) => {
+      notMaint();
       const u = uploadOf(id);
       const offset = Number(req.headers["upload-offset"]);
       if (!Number.isSafeInteger(offset) || offset < 0 || offset > u.size) { req.resume(); fail(400, "Неверный сдвиг"); }
@@ -170,6 +191,7 @@ function createApp(opts) {
       return [200, {offset: offset + chunk.length}];
     },
     "POST /api/submit": async req => {
+      notMaint();
       const body = await readJson(req);
       const grade = body.grade === "5-7" || body.grade === "8-11" ? body.grade : null;
       if (!Array.isArray(body.songs) || !Array.isArray(body.banned) || body.songs.length > 100 || body.banned.length > 100) fail(400, "Неверные данные");

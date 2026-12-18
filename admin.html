@@ -96,7 +96,7 @@ a:hover{border-bottom-color:var(--acc)}
 // Если страница открыта прямо с VPS (IP:8090), API на том же адресе.
 const API_URL = /^(www\.)?school5\.fun$/.test(location.hostname) ? "https://api.school5.fun" : "";
 
-let token = sessionStorage.getItem("tk"), rows = [], filter = "all";
+let token = sessionStorage.getItem("tk"), rows = [], filter = "all", maint = false;
 let adminId = sessionStorage.getItem("aid"), adminName = sessionStorage.getItem("anm"), pollTimer = null;
 const MARK = {ok:"✅", no:"❌", maybe:"❓"};
 const STATUS_TEXT = {ok:"✅ поставлю", no:"❌ не ставить", maybe:"❓ под вопросом"};
@@ -176,7 +176,22 @@ async function load(){
     alert("Не удалось загрузить заявки. " + e.message);
   }
 }
-function start(){ $("login").hidden = true; $("app").hidden = false; load(); }
+function start(){
+  $("login").hidden = true; $("app").hidden = false;
+  getJSON("/api/admin/maintenance").then(j => { maint = !!(j && j.enabled); draw(); }).catch(() => {});
+  load();
+}
+async function toggleMaint(){
+  const next = !maint;
+  if(!confirm(next ? "Включить тех.работы? Форма заказа закроется, на сайте появится заглушка." : "Выключить тех.работы? Сайт снова начнёт принимать заявки.")) return;
+  try {
+    const r = await fetch(API_URL + "/api/admin/maintenance", {method:"POST", headers:H(), body:JSON.stringify({enabled: next})});
+    if(r.status === 401){ logout(); return; }
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(j.error || "Не получилось");
+    maint = !!j.enabled; draw();
+  } catch(e) { alert("Не удалось переключить тех.работы. " + e.message); }
+}
 
 function draw(){
   const bar = $("bar"); bar.innerHTML = "";
@@ -187,6 +202,9 @@ function draw(){
   bar.append(el("button", {textContent:"Обновить", onclick:load}));
   bar.append(el("button", {textContent:"Чат", onclick:openChat}));
   bar.append(el("button", {textContent:"Админы", onclick:openAdmins}));
+  const mb = el("button", {textContent: maint ? "Тех.работы: вкл" : "Тех.работы: выкл", className: maint ? "on" : "", onclick:toggleMaint});
+  if(maint) mb.title = "Сайт показывает заглушку, форма заказа закрыта";
+  bar.append(mb);
   bar.append(el("span", {className:"who", textContent:"Вы: " + (adminName || "админ")}));
   const list = $("list"); list.innerHTML = "";
   const shown = rows.filter(r => match(r,filter));
@@ -379,6 +397,7 @@ if(token) start();
     const t = setTimeout(() => c.abort(), 5000);
     const r = await fetch(API_URL + "/api/health", {signal: c.signal, cache: "no-store"});
     clearTimeout(t);
+    // Админка должна открываться и во время ручных тех.работ, поэтому флаг maintenance игнорируем
     ok = r.ok;
   } catch (e) {}
   if (ok) return;

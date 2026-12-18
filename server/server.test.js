@@ -300,7 +300,7 @@ test("health endpoint and CORS for the Pages frontend", async t => {
   const s = await start(t);
   const h = await s.call("/api/health", {headers: {Origin: "https://www.school5.fun"}});
   assert.equal(h.status, 200);
-  assert.deepEqual(await h.json(), {ok: true});
+  assert.deepEqual(await h.json(), {ok: true, maintenance: false});
   assert.equal(h.headers.get("access-control-allow-origin"), "https://www.school5.fun");
 
   const pre = await s.call("/api/login", {method: "OPTIONS", headers: {Origin: "https://www.school5.fun", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"}});
@@ -311,6 +311,39 @@ test("health endpoint and CORS for the Pages frontend", async t => {
   const evil = await s.call("/api/health", {headers: {Origin: "https://evil.example"}});
   assert.equal(evil.status, 200);
   assert.equal(evil.headers.get("access-control-allow-origin"), null);
+});
+
+test("admin can switch manual maintenance mode on and off", async t => {
+  const s = await start(t);
+  const auth = await login(s);
+
+  // без токена переключать нельзя
+  assert.equal((await s.call("/api/admin/maintenance")).status, 401);
+  assert.equal((await s.json("/api/admin/maintenance", "POST", {enabled: true})).status, 401);
+
+  const initial = await s.json("/api/admin/maintenance", "GET", undefined, auth);
+  assert.equal(initial.status, 200);
+  assert.deepEqual(await initial.json(), {enabled: false});
+
+  const on = await s.json("/api/admin/maintenance", "POST", {enabled: true}, auth);
+  assert.equal(on.status, 200);
+  assert.deepEqual(await on.json(), {enabled: true});
+  assert.deepEqual(await (await s.call("/api/health")).json(), {ok: true, maintenance: true});
+
+  // форма и загрузка закрыты, но админка работает
+  const blockedSubmit = await submit(s, {note: "привет"});
+  assert.equal(blockedSubmit.status, 503);
+  assert.match((await blockedSubmit.json()).error, /технических работах/i);
+  const blockedUpload = await s.json("/api/uploads", "POST", {name: "a.mp3", size: 10});
+  assert.equal(blockedUpload.status, 503);
+  const list = await s.call("/api/requests", {headers: auth});
+  assert.equal(list.status, 200);
+
+  const off = await s.json("/api/admin/maintenance", "POST", {enabled: false}, auth);
+  assert.equal(off.status, 200);
+  assert.deepEqual(await off.json(), {enabled: false});
+  assert.deepEqual(await (await s.call("/api/health")).json(), {ok: true, maintenance: false});
+  assert.equal((await submit(s, {note: "привет"})).status, 200);
 });
 
 test("cleanup drops abandoned uploads but keeps fresh ones", async t => {

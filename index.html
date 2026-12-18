@@ -363,8 +363,11 @@ document.getElementById("send").onclick = async function(){
     const t = setTimeout(() => c.abort(), 5000);
     const r = await fetch(API_URL + "/api/health", {signal: c.signal, cache: "no-store"});
     clearTimeout(t);
-    ok = r.ok;
+    const d = await r.json().catch(() => ({}));
+    ok = r.ok && !d.maintenance;
   } catch (e) {}
+  // Ручной просмотр заглушки: добавь ?maint=1 к адресу
+  if (new URLSearchParams(location.search).get("maint") === "1") ok = false;
   if (ok) return;
   document.title = "Технические работы — Заказ песен на дискотеку";
   document.body.innerHTML = '<main><div class="hero">' +
