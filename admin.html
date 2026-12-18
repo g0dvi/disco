@@ -57,6 +57,23 @@ button:focus-visible,input:focus{outline:none;border-color:var(--acc);box-shadow
 .addform input{margin:0}
 .addform button{background:linear-gradient(135deg,var(--hot),#ff9f43);border:0;border-radius:11px;padding:10px 16px;font-weight:700;color:#1c1207;white-space:nowrap}
 .msg{font-size:.85rem;color:var(--dim);margin-top:8px}
+.who{margin-left:auto;color:var(--dim);font-size:.85rem;padding:7px 0}
+.chatbox{margin-top:18px;border:1px solid var(--line);border-radius:12px;padding:12px;background:#0b1726}
+.chatbox h3{margin:0 0 8px;font-size:.95rem}
+.msgs{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;margin-bottom:10px}
+.msgs .empty{font-size:.88rem}
+.msg-row{display:flex;flex-direction:column;gap:2px;align-items:flex-start}
+.msg-row.me{align-items:flex-end}
+.msg-meta{font-size:.72rem;color:var(--dim)}
+.msg-text{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:7px 10px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg-row.me .msg-text{background:rgba(255,209,102,.14);border-color:rgba(255,209,102,.35)}
+.chatform{display:flex;gap:8px}
+.chatform input{margin:0;flex:1;min-width:0}
+.chatform button{background:var(--card2);border:1.5px solid var(--line);border-radius:10px;padding:0 14px;font-weight:600;white-space:nowrap}
+.chatform button:hover{border-color:var(--acc);color:var(--acc)}
+.hist{margin-top:4px}
+.hist .h{padding:7px 0;border-top:1px solid var(--line);color:var(--dim);font-size:.85rem}
+.hist .h b{color:var(--txt);font-weight:600}
 @media(max-width:560px){.addform{grid-template-columns:1fr}}
 a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(255,209,102,.35)}
 a:hover{border-bottom-color:var(--acc)}
@@ -80,7 +97,9 @@ a:hover{border-bottom-color:var(--acc)}
 const API_URL = "";
 
 let token = sessionStorage.getItem("tk"), rows = [], filter = "all";
+let adminId = sessionStorage.getItem("aid"), adminName = sessionStorage.getItem("anm"), pollTimer = null;
 const MARK = {ok:"✅", no:"❌", maybe:"❓"};
+const STATUS_TEXT = {ok:"✅ поставлю", no:"❌ не ставить", maybe:"❓ под вопросом"};
 const FILTERS = [["all","Все"],["new","Не смотрел"],["ok","✅"],["no","❌"],["maybe","❓"]];
 const match = (r,k) => k==="all" || (k==="new" ? !r.status : r.status===k);
 const H = () => ({Authorization:"Bearer "+token, "Content-Type":"application/json"});
@@ -93,11 +112,59 @@ $("login").onsubmit = async ev => {
     const r = await fetch(API_URL + "/api/login", {method:"POST",
       headers:{"Content-Type":"application/json"}, body:JSON.stringify({password:$("pw").value})});
     if(!r.ok){ $("lerr").textContent = (await r.json().catch(() => ({}))).error || "Неверный пароль"; return; }
-    token = (await r.json()).token; sessionStorage.setItem("tk", token); start();
+    const j = await r.json();
+    token = j.token; adminId = j.admin && j.admin.id; adminName = j.admin && j.admin.name;
+    sessionStorage.setItem("tk", token); sessionStorage.setItem("aid", adminId || ""); sessionStorage.setItem("anm", adminName || "");
+    start();
   } catch(e) { $("lerr").textContent = "Сервер недоступен"; }
 };
 
-function logout(){ sessionStorage.removeItem("tk"); token = null; $("app").hidden = true; $("login").hidden = false; }
+function stopPoll(){ if(pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
+function logout(){ stopPoll(); sessionStorage.removeItem("tk"); sessionStorage.removeItem("aid"); sessionStorage.removeItem("anm"); token = adminId = adminName = null; close(); $("app").hidden = true; $("login").hidden = false; }
+
+async function getJSON(url){
+  const r = await fetch(API_URL + url, {headers:H()});
+  if(r.status === 401){ close(); logout(); return null; }
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.error || "Ошибка загрузки");
+  return j;
+}
+async function postText(url, text){
+  const r = await fetch(API_URL + url, {method:"POST", headers:H(), body:JSON.stringify({text})});
+  if(r.status === 401){ close(); logout(); return null; }
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.error || "Не отправилось");
+  return j;
+}
+function paintMsgs(box, list, emptyText){
+  const sig = JSON.stringify(list.map(m => [m.id, m.text]));
+  if(box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const stick = !box.children.length || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.innerHTML = "";
+  if(!list.length){ box.append(el("div", {className:"empty", textContent:emptyText})); return; }
+  list.forEach(m => {
+    const row = el("div", {className:"msg-row" + (m.admin_id === adminId ? " me" : "")});
+    row.append(
+      el("div", {className:"msg-meta", textContent:m.admin_name + " · " + new Date(m.created_at).toLocaleString("ru-RU", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"})}),
+      el("div", {className:"msg-text", textContent:m.text}));
+    box.append(row);
+  });
+  if(stick) box.scrollTop = box.scrollHeight;
+}
+function histText(h){
+  if(h.action !== "status") return "изменил(а) заявку";
+  const was = MARK[h.old_value] || "без отметки", now = MARK[h.new_value];
+  if(h.new_value && h.old_value) return "сменил(а) отметку: " + was + " → " + now;
+  if(h.new_value) return "отметил(а): " + now;
+  return "снял(а) отметку " + was;
+}
+function chatForm(placeholder){
+  const input = el("input", {placeholder, maxLength:2000});
+  const btn = el("button", {type:"submit", textContent:"Отправить"});
+  const form = el("form", {className:"chatform"}); form.append(input, btn);
+  return {form, input, btn};
+}
 async function load(){
   try {
     const r = await fetch(API_URL + "/api/requests", {headers:H()});
@@ -118,7 +185,9 @@ function draw(){
     const b = el("button", {textContent: t+" "+n, className: filter===k ? "on" : ""}); b.onclick = () => { filter = k; draw(); }; bar.append(b);
   });
   bar.append(el("button", {textContent:"Обновить", onclick:load}));
+  bar.append(el("button", {textContent:"Чат", onclick:openChat}));
   bar.append(el("button", {textContent:"Админы", onclick:openAdmins}));
+  bar.append(el("span", {className:"who", textContent:"Вы: " + (adminName || "админ")}));
   const list = $("list"); list.innerHTML = "";
   const shown = rows.filter(r => match(r,filter));
   if(!shown.length){ list.append(el("p", {className:"empty", textContent:"Здесь пока пусто."})); return; }
@@ -132,8 +201,35 @@ function draw(){
   });
 }
 
+async function openChat(){
+  const s = $("sheet"); s.innerHTML = ""; stopPoll();
+  const x = el("button", {className:"x", textContent:"×"}); x.onclick = close;
+  const box = el("div", {className:"msgs"});
+  const {form, input, btn} = chatForm("Сообщение всем админам…");
+  const err = el("div", {className:"msg"});
+  s.append(x, el("h2", {textContent:"Чат админов"}),
+    el("p", {className:"empty", textContent:"Общий чат. Сообщения видны всем админам, имена подписаны."}),
+    box, form, err);
+  async function refresh(){
+    try { const list = await getJSON("/api/chat"); if(list) paintMsgs(box, list, "Пока никто ничего не написал."); }
+    catch(e){ err.textContent = e.message; }
+  }
+  form.onsubmit = async ev => {
+    ev.preventDefault(); err.textContent = "";
+    const text = input.value.trim(); if(!text) return;
+    btn.disabled = true;
+    try { await postText("/api/chat", text); input.value = ""; await refresh(); }
+    catch(e){ err.textContent = e.message; }
+    btn.disabled = false; input.focus();
+  };
+  await refresh();
+  pollTimer = setInterval(refresh, 3000);
+  $("modal").classList.add("show");
+  input.focus();
+}
+
 async function openAdmins(){
-  const s = $("sheet"); s.innerHTML = "";
+  const s = $("sheet"); s.innerHTML = ""; stopPoll();
   const x = el("button", {className:"x", textContent:"×"}); x.onclick = close;
   const list = el("div");
   const nm = el("input", {placeholder:"Имя", maxLength:50});
@@ -187,6 +283,7 @@ async function openAdmins(){
 }
 
 function open(r){
+  stopPoll();
   const s = $("sheet"); s.innerHTML = "";
   const x = el("button", {className:"x", textContent:"×"}); x.onclick = close;
   s.append(x, el("h2", {textContent:"Заявка"}), el("div", {className:"d", textContent:new Date(r.created_at).toLocaleString("ru-RU")}));
@@ -213,7 +310,16 @@ function open(r){
     b.onclick = async () => { const v = r.status===k ? null : k; if(await patch(r, {status:v})) open(r); };
     st.append(b);
   });
-  
+
+  const msgs = el("div", {className:"msgs"});
+  const {form, input, btn} = chatForm("Сообщение по этой заявке…");
+  const chatErr = el("div", {className:"msg"});
+  const chatBox = el("div", {className:"chatbox"});
+  chatBox.append(el("h3", {textContent:"Чат по заявке"}), msgs, form, chatErr);
+
+  const histBox = el("div", {className:"hist"});
+  const histErr = el("div", {className:"msg"});
+
   const del = el("button", {className:"del", textContent:"Удалить заявку"});
   del.onclick = async () => { 
     if(!confirm("Удалить насовсем?")) return;
@@ -221,7 +327,38 @@ function open(r){
     if(res.status === 401){ close(); logout(); return; }
     if(res.ok){ rows = rows.filter(z => z!==r); close(); draw(); }
   };
-  s.append(st, del); $("modal").classList.add("show");
+  s.append(st, chatBox,
+    el("h3", {textContent:"История изменений", style:"margin:18px 0 2px;font-size:.95rem"}), histBox, histErr, del);
+  $("modal").classList.add("show");
+
+  async function loadChat(){
+    try { const list = await getJSON("/api/requests/" + r.id + "/chat"); if(list) paintMsgs(msgs, list, "Сообщений пока нет."); }
+    catch(e){ chatErr.textContent = e.message; }
+  }
+  async function loadHist(){
+    try {
+      const list = await getJSON("/api/requests/" + r.id + "/history");
+      if(!list) return;
+      histBox.innerHTML = "";
+      if(!list.length){ histBox.append(el("div", {className:"empty", textContent:"Пока никто не менял отметку."})); return; }
+      list.slice().reverse().forEach(h => {
+        const row = el("div", {className:"h"});
+        row.append(el("b", {textContent:h.admin_name}),
+          " · " + new Date(h.created_at).toLocaleString("ru-RU") + " — " + histText(h));
+        histBox.append(row);
+      });
+    } catch(e){ histErr.textContent = e.message; }
+  }
+  form.onsubmit = async ev => {
+    ev.preventDefault(); chatErr.textContent = "";
+    const text = input.value.trim(); if(!text) return;
+    btn.disabled = true;
+    try { await postText("/api/requests/" + r.id + "/chat", text); input.value = ""; await loadChat(); }
+    catch(e){ chatErr.textContent = e.message; }
+    btn.disabled = false; input.focus();
+  };
+  loadChat(); loadHist();
+  pollTimer = setInterval(() => { loadChat(); loadHist(); }, 4000);
 }
 
 async function patch(r, body){
@@ -229,7 +366,7 @@ async function patch(r, body){
   if(res.status === 401){ close(); logout(); return false; }
   if(res.ok) Object.assign(r, body); draw(); return true;
 }
-function close(){ $("modal").classList.remove("show"); }
+function close(){ stopPoll(); $("modal").classList.remove("show"); }
 $("modal").onclick = e => { if(e.target.id==="modal") close(); };
 addEventListener("keydown", e => { if(e.key==="Escape") close(); });
 if(token) start();

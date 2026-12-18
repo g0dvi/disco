@@ -53,7 +53,13 @@ function openDb(dataDir) {
       songs text not null, banned text not null, status text);
     create table if not exists uploads (id text primary key, name text not null, size integer not null, created_at integer not null);
     create table if not exists admins (id text primary key, name text not null, pass text not null, created_at text not null,
-      primary_admin integer not null default 0);`);
+      primary_admin integer not null default 0);
+    create table if not exists request_history (id text primary key, request_id text not null, admin_id text not null,
+      admin_name text not null, action text not null, old_value text, new_value text, created_at text not null);
+    create table if not exists messages (id text primary key, request_id text, admin_id text not null,
+      admin_name text not null, text text not null, created_at text not null);
+    create index if not exists idx_history_request on request_history (request_id, created_at);
+    create index if not exists idx_messages_request on messages (request_id, created_at);`);
   return db;
 }
 
@@ -95,17 +101,31 @@ function createApp(opts) {
     upsertPrimary: db.prepare(`insert into admins (id, name, pass, created_at, primary_admin)
       values ('primary', 'Основной', ?, ?, 1)
       on conflict(id) do update set name = excluded.name, pass = excluded.pass, primary_admin = 1`),
+    addHistory: db.prepare("insert into request_history (id, request_id, admin_id, admin_name, action, old_value, new_value, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)"),
+    listHistory: db.prepare("select * from request_history where request_id = ? order by created_at, rowid"),
+    dropHistory: db.prepare("delete from request_history where request_id = ?"),
+    addMessage: db.prepare("insert into messages (id, request_id, admin_id, admin_name, text, created_at) values (?, ?, ?, ?, ?, ?)"),
+    listGeneralMessages: db.prepare("select * from messages where request_id is null order by created_at, rowid"),
+    listRequestMessages: db.prepare("select * from messages where request_id = ? order by created_at, rowid"),
+    dropMessages: db.prepare("delete from messages where request_id = ?"),
   };
 
   // Основной пароль всегда берём из ADMIN_PASSWORD, поэтому его можно сменить
   // на сервере и он не потеряется при перезапуске или деплое.
   q.upsertPrimary.run(hashPassword(cfg.adminPassword), new Date().toISOString());
 
-  const sign = exp => crypto.createHmac("sha256", cfg.secret).update(String(exp)).digest("base64url");
+  // В токене зашит id админа, чтобы знать, кто именно поставил отметку или написал в чат.
+  const sign = (adminId, exp) => crypto.createHmac("sha256", cfg.secret).update(adminId + "." + exp).digest("base64url");
+  function makeToken(adminId, exp) { return adminId + "." + exp + "." + sign(adminId, exp); }
   function requireAdmin(req) {
-    const [exp, sig] = (req.headers.authorization || "").replace(/^Bearer /, "").split(".");
-    const good = sig && Buffer.byteLength(sig) === Buffer.byteLength(sign(exp)) && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(sign(exp)));
+    const parts = (req.headers.authorization || "").replace(/^Bearer /, "").split(".");
+    const [id, exp, sig] = parts;
+    if (parts.length !== 3 || !id || !exp || !sig || !/^\d+$/.test(exp)) fail(401, "Нужно войти заново");
+    const good = Buffer.byteLength(sig) === Buffer.byteLength(sign(id, exp)) && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(sign(id, exp)));
     if (!good || !(Number(exp) > Date.now())) fail(401, "Нужно войти заново");
+    const admin = q.getAdmin.get(id);
+    if (!admin) fail(401, "Нужно войти заново");
+    return {id: admin.id, name: admin.name};
   }
 
   const failedLogins = new Map();
@@ -183,12 +203,13 @@ function createApp(opts) {
       const f = failedLogins.get(ip);
       if (f && f.until > now && f.count >= 10) fail(429, "Слишком много попыток, подожди 15 минут");
       const {password} = await readJson(req);
-      if (!q.listAdmins.all().some(a => verifyPassword(password, a.pass))) {
+      const admin = q.listAdmins.all().find(a => verifyPassword(password, a.pass));
+      if (!admin) {
         failedLogins.set(ip, f && f.until > now ? {...f, count: f.count + 1} : {count: 1, until: now + 15 * 60e3});
         fail(401, "Неверный пароль");
       }
       const exp = now + cfg.tokenTtl;
-      return [200, {token: exp + "." + sign(exp)}];
+      return [200, {token: makeToken(admin.id, exp), admin: {id: admin.id, name: admin.name}}];
     },
     "GET /api/admins": async req => {
       requireAdmin(req);
@@ -218,17 +239,54 @@ function createApp(opts) {
         songs: JSON.parse(r.songs).map(({file, ...s}) => ({...s, url: fileUrl(file)})),
         banned: JSON.parse(r.banned)}))];
     },
-    "PATCH /api/requests/:id": async (req, id) => {
+    "GET /api/requests/:id/history": async (req, id) => {
       requireAdmin(req);
+      if (!q.getRequest.get(id)) fail(404, "Заявка не найдена");
+      return [200, q.listHistory.all(id)];
+    },
+    "GET /api/requests/:id/chat": async (req, id) => {
+      requireAdmin(req);
+      if (!q.getRequest.get(id)) fail(404, "Заявка не найдена");
+      return [200, q.listRequestMessages.all(id)];
+    },
+    "POST /api/requests/:id/chat": async (req, id) => {
+      const admin = requireAdmin(req);
+      if (!q.getRequest.get(id)) fail(404, "Заявка не найдена");
+      const text = str((await readJson(req)).text, 2000);
+      if (!text) fail(400, "Пустое сообщение");
+      const m = {id: crypto.randomUUID(), request_id: id, admin_id: admin.id, admin_name: admin.name, text, created_at: new Date().toISOString()};
+      q.addMessage.run(m.id, m.request_id, m.admin_id, m.admin_name, m.text, m.created_at);
+      return [201, m];
+    },
+    "GET /api/chat": async req => {
+      requireAdmin(req);
+      return [200, q.listGeneralMessages.all()];
+    },
+    "POST /api/chat": async req => {
+      const admin = requireAdmin(req);
+      const text = str((await readJson(req)).text, 2000);
+      if (!text) fail(400, "Пустое сообщение");
+      const m = {id: crypto.randomUUID(), request_id: null, admin_id: admin.id, admin_name: admin.name, text, created_at: new Date().toISOString()};
+      q.addMessage.run(m.id, null, m.admin_id, m.admin_name, m.text, m.created_at);
+      return [201, m];
+    },
+    "PATCH /api/requests/:id": async (req, id) => {
+      const admin = requireAdmin(req);
       const {status} = await readJson(req);
       if (!STATUSES.includes(status)) fail(400, "Неверный статус");
-      if (!q.setStatus.run(status, id).changes) fail(404, "Заявка не найдена");
+      const r = q.getRequest.get(id) || fail(404, "Заявка не найдена");
+      if (r.status !== status) {
+        q.setStatus.run(status, id);
+        q.addHistory.run(crypto.randomUUID(), id, admin.id, admin.name, "status", r.status, status, new Date().toISOString());
+      }
       return [200, {ok: true}];
     },
     "DELETE /api/requests/:id": async (req, id) => {
       requireAdmin(req);
       const r = q.getRequest.get(id) || fail(404, "Заявка не найдена");
       for (const s of JSON.parse(r.songs)) if (s.file) fs.rmSync(path.join(filesDir, s.file), {force: true});
+      q.dropMessages.run(id);
+      q.dropHistory.run(id);
       q.dropRequest.run(id);
       return [200, {ok: true}];
     },
@@ -238,13 +296,15 @@ function createApp(opts) {
   const server = http.createServer(async (req, res) => {
     try {
       const {pathname} = new URL(req.url, "http://x");
+      const sub = pathname.match(/^\/api\/requests\/([0-9a-f-]{36})\/(chat|history)$/);
       const m = pathname.match(/^(\/api\/(?:uploads|requests))\/([0-9a-f-]{36})$/);
       const a = pathname.match(/^\/api\/admins\/([A-Za-z0-9-]{1,40})$/);
-      const route = m ? routes[req.method + " " + m[1] + "/:id"]
+      const route = sub ? routes[req.method + " /api/requests/:id/" + sub[2]]
+        : m ? routes[req.method + " " + m[1] + "/:id"]
         : a ? routes[req.method + " /api/admins/:id"]
         : routes[req.method + " " + pathname];
       if (!route) fail(404, "Не найдено");
-      const [status, data] = await route(req, m ? m[2] : a ? a[1] : undefined);
+      const [status, data] = await route(req, sub ? sub[1] : m ? m[2] : a ? a[1] : undefined);
       send(res, status, data);
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e);

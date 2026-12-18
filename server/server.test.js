@@ -225,6 +225,77 @@ test("deleting a request removes its files", async t => {
   assert.deepEqual(await (await s.call("/api/requests", {headers: auth})).json(), []);
 });
 
+test("status changes show who marked what in request history", async t => {
+  const s = await start(t);
+  await submit(s, {note: "заявка"});
+  const primary = await login(s);
+  const created = await s.json("/api/admins", "POST", {name: "Петя", password: "petya-pass"}, primary);
+  const {id: petyaId} = await created.json();
+  const petya = await login(s, "petya-pass");
+  const [row] = await (await s.call("/api/requests", {headers: primary})).json();
+  const url = "/api/requests/" + row.id + "/history";
+
+  assert.equal((await s.call(url)).status, 401);
+  assert.equal((await s.json("/api/requests/" + row.id, "PATCH", {status: "ok"}, petya)).status, 200);
+  assert.equal((await s.json("/api/requests/" + row.id, "PATCH", {status: "ok"}, primary)).status, 200);
+  assert.equal((await s.json("/api/requests/" + row.id, "PATCH", {status: "no"}, primary)).status, 200);
+  assert.equal((await s.json("/api/requests/" + row.id, "PATCH", {status: null}, petya)).status, 200);
+
+  const hist = await (await s.call(url, {headers: primary})).json();
+  assert.equal(hist.length, 3);
+  assert.deepEqual(hist.map(h => [h.admin_name, h.action, h.old_value, h.new_value]), [
+    ["Петя", "status", null, "ok"],
+    ["Основной", "status", "ok", "no"],
+    ["Петя", "status", "no", null],
+  ]);
+  assert.equal(hist[0].admin_id, petyaId);
+  assert.ok(hist.every(h => h.request_id === row.id && h.created_at));
+  assert.equal((await s.call("/api/requests/" + "00000000-0000-0000-0000-000000000000" + "/history", {headers: primary})).status, 404);
+});
+
+test("admins chat in a request and in the general chat", async t => {
+  const s = await start(t);
+  await submit(s, {note: "заявка"});
+  const primary = await login(s);
+  await s.json("/api/admins", "POST", {name: "Петя", password: "petya-pass"}, primary);
+  const petya = await login(s, "petya-pass");
+  const petyaId = (await (await s.call("/api/admins", {headers: primary})).json()).find(a => a.name === "Петя").id;
+  const [row] = await (await s.call("/api/requests", {headers: primary})).json();
+
+  assert.equal((await s.call("/api/chat")).status, 401);
+  assert.equal((await s.call("/api/requests/" + row.id + "/chat")).status, 401);
+
+  const m1 = await s.json("/api/requests/" + row.id + "/chat", "POST", {text: "поставлю в конце"}, petya);
+  assert.equal(m1.status, 201);
+  const sent = await m1.json();
+  assert.equal(sent.admin_name, "Петя");
+  assert.equal(sent.admin_id, petyaId);
+  assert.equal(sent.request_id, row.id);
+
+  const m2 = await s.json("/api/chat", "POST", {text: "всем привет"}, primary);
+  assert.equal(m2.status, 201);
+  assert.equal((await m2.json()).admin_name, "Основной");
+  assert.equal((await s.json("/api/chat", "POST", {text: "   "}, primary)).status, 400);
+
+  const reqChat = await (await s.call("/api/requests/" + row.id + "/chat", {headers: primary})).json();
+  assert.deepEqual(reqChat.map(m => [m.admin_name, m.text]), [["Петя", "поставлю в конце"]]);
+  const general = await (await s.call("/api/chat", {headers: petya})).json();
+  assert.deepEqual(general.map(m => [m.admin_name, m.text]), [["Основной", "всем привет"]]);
+  assert.equal(general[0].request_id, null);
+
+  // удалённый админ больше не может писать и его токен не работает
+  await s.call("/api/admins/" + petyaId, {method: "DELETE", headers: primary});
+  assert.equal((await s.call("/api/chat", {headers: petya})).status, 401);
+  assert.equal((await s.call("/api/requests/" + row.id + "/chat", {headers: primary})).status, 200);
+
+  // чат и история заявки удаляются вместе с заявкой
+  assert.equal((await s.call("/api/requests/" + row.id, {method: "DELETE", headers: primary})).status, 200);
+  assert.equal(s.app.db.prepare("select count(*) n from messages where request_id = ?").get(row.id).n, 0);
+  assert.equal(s.app.db.prepare("select count(*) n from request_history where request_id = ?").get(row.id).n, 0);
+  const gen = await (await s.call("/api/chat", {headers: primary})).json();
+  assert.equal(gen.length, 1);
+});
+
 test("cleanup drops abandoned uploads but keeps fresh ones", async t => {
   const s = await start(t, {uploadTtl: 1000});
   const old = await upload(s, Buffer.from("old"));
