@@ -1,6 +1,5 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
-<script>if(location.hostname.endsWith("github.io")) location.replace("https://bratoyd.fun/"+(location.pathname.endsWith("admin.html")?"admin.html":""));</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Заказ песен на дискотеку</title>
 <style>
@@ -124,8 +123,9 @@ a:hover{text-decoration:underline;text-underline-offset:2px}
 </div>
 </main>
 <script>
-// API на том же домене, что и сайт (bratoyd.fun)
-const API_URL = "";
+// Статика на GitHub Pages (www.school5.fun), бэкенд — на VPS: api.school5.fun.
+// Если страница открыта прямо с VPS (IP:8090), API на том же адресе.
+const API_URL = /^(www\.)?school5\.fun$/.test(location.hostname) ? "https://api.school5.fun" : "";
 const CHUNK = 4*1024*1024, MAX_FILE = 200*1024*1024, FILE_PARALLEL = 3, CHUNKS_PER_FILE = 6, MAX_CONNECTIONS = 6;
 
 // Куски одного файла уходят параллельно, до шести соединений сразу (лимит браузера на HTTP/1.1).
@@ -353,4 +353,26 @@ document.getElementById("send").onclick = async function(){
   sending = false;
   this.disabled = false;
 };
+
+// Если бэкенд недоступен (сервер лёг или не оплачен) — показываем заглушку «тех.работы»
+// и раз в 30 секунд пробуем перезагрузить страницу.
+(async () => {
+  let ok = false;
+  try {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 5000);
+    const r = await fetch(API_URL + "/api/health", {signal: c.signal, cache: "no-store"});
+    clearTimeout(t);
+    ok = r.ok;
+  } catch (e) {}
+  if (ok) return;
+  document.title = "Технические работы — Заказ песен на дискотеку";
+  document.body.innerHTML = '<main><div class="hero">' +
+    '<span class="badge">Школьная дискотека</span>' +
+    '<h1>Технические <span>работы</span></h1>' +
+    '<p class="sub">Сайт временно остановлен. Мы уже занимаемся сервером — заявки снова начнут приниматься, как только всё заработает.</p>' +
+    '<p class="notice"><span><b>Что это значит:</b> форма заказа сейчас недоступна. Ничего скачивать или устанавливать не нужно — просто зайди позже.</span></p>' +
+    '</div></main>';
+  setTimeout(() => location.reload(), 30000);
+})();
 </script></body></html>

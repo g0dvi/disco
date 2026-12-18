@@ -141,6 +141,7 @@ function createApp(opts) {
   }
 
   const routes = {
+    "GET /api/health": async () => [200, {ok: true}],
     "POST /api/uploads": async req => {
       const {name, size} = await readJson(req);
       if (typeof name !== "string" || !AUDIO.test(name)) fail(400, "Можно загружать только аудиофайлы");
@@ -292,9 +293,20 @@ function createApp(opts) {
     },
   };
 
-  // API работает только для страниц с того же домена, разрешений для чужих сайтов (CORS) нет
+  // CORS: статика живёт на GitHub Pages (www.school5.fun), API — на api.school5.fun
+  const corsOrigins = new Set(cfg.corsOrigins || ["https://www.school5.fun", "https://school5.fun"]);
+
   const server = http.createServer(async (req, res) => {
     try {
+      const origin = req.headers.origin;
+      if (origin && corsOrigins.has(origin)) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Vary", "Origin");
+        res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+        res.setHeader("Access-Control-Max-Age", "86400");
+      }
+      if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
       const {pathname} = new URL(req.url, "http://x");
       const sub = pathname.match(/^\/api\/requests\/([0-9a-f-]{36})\/(chat|history)$/);
       const m = pathname.match(/^(\/api\/(?:uploads|requests))\/([0-9a-f-]{36})$/);

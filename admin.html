@@ -1,6 +1,5 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
-<script>if(location.hostname.endsWith("github.io")) location.replace("https://bratoyd.fun/"+(location.pathname.endsWith("admin.html")?"admin.html":""));</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Заявки песен на дискотеку (Админ)</title>
@@ -93,8 +92,9 @@ a:hover{border-bottom-color:var(--acc)}
 <div id="modal"><div class="sheet" id="sheet"></div></div>
 </main>
 <script>
-// API на том же домене, что и сайт (bratoyd.fun)
-const API_URL = "";
+// Статика на GitHub Pages (www.school5.fun), бэкенд — на VPS: api.school5.fun.
+// Если страница открыта прямо с VPS (IP:8090), API на том же адресе.
+const API_URL = /^(www\.)?school5\.fun$/.test(location.hostname) ? "https://api.school5.fun" : "";
 
 let token = sessionStorage.getItem("tk"), rows = [], filter = "all";
 let adminId = sessionStorage.getItem("aid"), adminName = sessionStorage.getItem("anm"), pollTimer = null;
@@ -370,4 +370,22 @@ function close(){ stopPoll(); $("modal").classList.remove("show"); }
 $("modal").onclick = e => { if(e.target.id==="modal") close(); };
 addEventListener("keydown", e => { if(e.key==="Escape") close(); });
 if(token) start();
+
+// Если бэкенд недоступен — показываем заглушку «тех.работы» и пробуем перезагрузиться.
+(async () => {
+  let ok = false;
+  try {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 5000);
+    const r = await fetch(API_URL + "/api/health", {signal: c.signal, cache: "no-store"});
+    clearTimeout(t);
+    ok = r.ok;
+  } catch (e) {}
+  if (ok) return;
+  document.title = "Технические работы — Админ";
+  document.body.innerHTML = '<main><div class="login"><h1>Технические работы</h1>' +
+    '<p style="color:var(--dim)">Сервер временно недоступен. Заявки, чат и история изменений вернутся, как только он снова заработает.</p>' +
+    '<p style="color:var(--dim);font-size:.9rem">Страница сама обновится, когда сервер поднимется.</p></div></main>';
+  setTimeout(() => location.reload(), 30000);
+})();
 </script></body></html>

@@ -296,6 +296,23 @@ test("admins chat in a request and in the general chat", async t => {
   assert.equal(gen.length, 1);
 });
 
+test("health endpoint and CORS for the Pages frontend", async t => {
+  const s = await start(t);
+  const h = await s.call("/api/health", {headers: {Origin: "https://www.school5.fun"}});
+  assert.equal(h.status, 200);
+  assert.deepEqual(await h.json(), {ok: true});
+  assert.equal(h.headers.get("access-control-allow-origin"), "https://www.school5.fun");
+
+  const pre = await s.call("/api/login", {method: "OPTIONS", headers: {Origin: "https://www.school5.fun", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"}});
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get("access-control-allow-origin"), "https://www.school5.fun");
+  assert.match(pre.headers.get("access-control-allow-headers"), /Content-Type/i);
+
+  const evil = await s.call("/api/health", {headers: {Origin: "https://evil.example"}});
+  assert.equal(evil.status, 200);
+  assert.equal(evil.headers.get("access-control-allow-origin"), null);
+});
+
 test("cleanup drops abandoned uploads but keeps fresh ones", async t => {
   const s = await start(t, {uploadTtl: 1000});
   const old = await upload(s, Buffer.from("old"));
