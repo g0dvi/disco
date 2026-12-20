@@ -100,7 +100,7 @@ function createApp(opts) {
     setAdminName: db.prepare("update admins set name = ? where id = ?"),
     setAdminPass: db.prepare("update admins set pass = ? where id = ?"),
     upsertPrimary: db.prepare(`insert into admins (id, name, pass, created_at, primary_admin)
-      values ('primary', 'Основной', ?, ?, 1)
+      values ('primary', ?, ?, ?, 1)
       on conflict(id) do update set name = excluded.name, pass = excluded.pass, primary_admin = 1`),
     addHistory: db.prepare("insert into request_history (id, request_id, admin_id, admin_name, action, old_value, new_value, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)"),
     listHistory: db.prepare("select * from request_history where request_id = ? order by created_at, rowid"),
@@ -115,7 +115,7 @@ function createApp(opts) {
 
   // Основной пароль всегда берём из ADMIN_PASSWORD, поэтому его можно сменить
   // на сервере и он не потеряется при перезапуске или деплое.
-  q.upsertPrimary.run(hashPassword(cfg.adminPassword), new Date().toISOString());
+  q.upsertPrimary.run(str(cfg.primaryName, 50) || "Основной", hashPassword(cfg.adminPassword), new Date().toISOString());
 
   // В токене зашит id админа, чтобы знать, кто именно поставил отметку или написал в чат.
   const sign = (adminId, exp) => crypto.createHmac("sha256", cfg.secret).update(adminId + "." + exp).digest("base64url");
@@ -368,7 +368,7 @@ module.exports = {createApp, openDb, STATUSES};
 if (require.main === module) {
   const env = process.env;
   for (const k of ["DATA_DIR", "ADMIN_PASSWORD", "SECRET", "PUBLIC_URL"]) if (!env[k]) { console.error("Не задана переменная " + k); process.exit(1); }
-  const app = createApp({dataDir: env.DATA_DIR, adminPassword: env.ADMIN_PASSWORD, secret: env.SECRET, publicUrl: env.PUBLIC_URL.replace(/\/$/, "")});
+  const app = createApp({dataDir: env.DATA_DIR, adminPassword: env.ADMIN_PASSWORD, primaryName: env.ADMIN_NAME || "Денис", secret: env.SECRET, publicUrl: env.PUBLIC_URL.replace(/\/$/, "")});
   const port = Number(env.PORT || 8080);
   // Не рвать долгие загрузки и не закрывать keep-alive соединения раньше Caddy
   app.server.requestTimeout = 0;
