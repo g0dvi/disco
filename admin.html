@@ -31,7 +31,7 @@ button:focus-visible,input:focus{outline:none;border-color:var(--acc);box-shadow
 .card .d{color:var(--dim);font-size:.82rem}
 .card .p{margin:6px 0 0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .mark{float:right;font-size:1.25rem}
-#modal{position:fixed;inset:0;background:rgba(2,7,14,.72);backdrop-filter:blur(4px);display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:20px}
+#modal{position:fixed;inset:0;background:rgba(2,7,14,.72);backdrop-filter:blur(4px);display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:20px;z-index:80}
 #modal.show{display:flex}
 .sheet{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:18px;padding:22px;max-width:640px;width:100%;box-shadow:var(--shadow)}
 .sheet h2{margin:0 0 4px}
@@ -73,12 +73,34 @@ button:focus-visible,input:focus{outline:none;border-color:var(--acc);box-shadow
 .hist{margin-top:4px}
 .hist .h{padding:7px 0;border-top:1px solid var(--line);color:var(--dim);font-size:.85rem}
 .hist .h b{color:var(--txt);font-weight:600}
-.fab{position:fixed;right:18px;bottom:22px;width:56px;height:56px;border-radius:50%;background:var(--card2);border:1.5px solid var(--line);color:var(--txt);display:flex;align-items:center;justify-content:center;box-shadow:0 10px 28px rgba(0,0,0,.45);z-index:60;padding:0;transition:border-color .15s,color .15s,transform .12s}
+.fab{position:fixed;right:18px;bottom:22px;width:56px;height:56px;border-radius:50%;background:var(--card2);border:1.5px solid var(--line);color:var(--txt);display:flex;align-items:center;justify-content:center;box-shadow:0 10px 28px rgba(0,0,0,.45);z-index:75;padding:0;transition:border-color .15s,color .15s,transform .12s}
 .fab:hover{border-color:var(--acc);color:var(--acc);transform:translateY(-2px)}
 .fab svg{width:26px;height:26px;display:block}
 .fab-badge{position:absolute;top:-5px;right:-5px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--hot);color:#fff;font-size:.72rem;font-weight:800;line-height:22px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
 .fab-badge[hidden]{display:none}
-@media(max-width:560px){.addform{grid-template-columns:1fr}.fab{right:14px;bottom:16px}}
+/* Мини-окно чата (как в мессенджере) */
+.cw{position:fixed;right:18px;bottom:90px;width:min(360px,calc(100vw - 24px));height:min(480px,calc(100vh - 120px));background:#0f1e31;border:1.5px solid var(--line);border-radius:16px;display:flex;flex-direction:column;overflow:hidden;z-index:70;box-shadow:0 18px 46px rgba(0,0,0,.55)}
+.cw[hidden]{display:none}
+.cw-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;background:var(--card2);border-bottom:1px solid var(--line)}
+.cw-head h2{margin:0;font-size:.98rem;font-weight:700}
+.cw-head p{margin:2px 0 0;font-size:.74rem;color:var(--dim)}
+.cw-x{background:none;border:0;color:var(--dim);font-size:1.45rem;line-height:1;padding:3px 8px;border-radius:8px;cursor:pointer}
+.cw-x:hover{color:var(--hot);background:rgba(255,107,107,.1)}
+.cw .msgs{flex:1;max-height:none;margin:0;padding:12px;background:#0b1726;overflow-y:auto;gap:10px}
+.cw .msg-text{padding:8px 11px;border-radius:13px;font-size:.92rem}
+.cw .msg-row:not(.me) .msg-text{border-bottom-left-radius:4px}
+.cw .msg-row.me .msg-text{border-bottom-right-radius:4px}
+.cw .msg-meta{font-size:.7rem}
+.cw .empty{margin:auto;text-align:center;font-size:.86rem;padding:12px}
+.cw-form{display:flex;gap:8px;align-items:center;padding:10px;background:var(--card2);border-top:1px solid var(--line)}
+.cw-form input{margin:0;flex:1;min-width:0;border-radius:999px;padding:10px 15px;background:#0b1726}
+.cw-send{width:42px;height:42px;flex:0 0 42px;border-radius:50%;border:0;background:var(--acc);color:#1c1207;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.cw-send:hover{filter:brightness(1.07)}
+.cw-send:disabled{opacity:.55;cursor:default}
+.cw-send svg{width:19px;height:19px;display:block}
+.cw-err{padding:0 12px 8px;font-size:.8rem;color:var(--hot);background:var(--card2)}
+.cw-err:empty{display:none}
+@media(max-width:560px){.addform{grid-template-columns:1fr}.fab{right:14px;bottom:16px}.cw{right:10px;left:10px;width:auto;bottom:82px;height:min(68vh,470px)}}
 a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(255,209,102,.35)}
 a:hover{border-bottom-color:var(--acc)}
 </style></head><body><main>
@@ -96,6 +118,20 @@ a:hover{border-bottom-color:var(--acc)}
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
     <span class="fab-badge" id="chatbadge" hidden></span>
   </button>
+  <div class="cw" id="chatwin" hidden>
+    <div class="cw-head">
+      <div><h2>Чат админов</h2><p>Общий чат — сообщения видят все админы</p></div>
+      <button class="cw-x" id="chatclose" type="button" aria-label="Закрыть чат">×</button>
+    </div>
+    <div class="msgs" id="chatbox"></div>
+    <form class="cw-form" id="chatform">
+      <input id="chatinput" placeholder="Сообщение…" maxlength="2000" autocomplete="off">
+      <button class="cw-send" id="chatsend" type="submit" aria-label="Отправить">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+      </button>
+    </form>
+    <div class="cw-err" id="chaterr"></div>
+  </div>
 </div>
 
 <div id="modal"><div class="sheet" id="sheet"></div></div>
@@ -133,7 +169,7 @@ $("login").onsubmit = async ev => {
 
 function stopPoll(){ if(pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
 function stopChatPoll(){ if(chatPollTimer){ clearInterval(chatPollTimer); chatPollTimer = null; } }
-function logout(){ stopPoll(); stopChatPoll(); chatMsgs = []; chatOpen = false; sessionStorage.removeItem("tk"); sessionStorage.removeItem("aid"); sessionStorage.removeItem("anm"); sessionStorage.removeItem("ap"); token = adminId = adminName = null; isPrimary = false; close(); updateChatBadge(); $("app").hidden = true; $("login").hidden = false; }
+function logout(){ stopPoll(); stopChatPoll(); closeChat(); chatMsgs = []; sessionStorage.removeItem("tk"); sessionStorage.removeItem("aid"); sessionStorage.removeItem("anm"); sessionStorage.removeItem("ap"); token = adminId = adminName = null; isPrimary = false; close(); updateChatBadge(); $("app").hidden = true; $("login").hidden = false; }
 
 async function getJSON(url){
   const r = await fetch(API_URL + url, {headers:H()});
@@ -184,7 +220,7 @@ function saveReadMark(v){ chatReadAt = v || ""; try { if(v) localStorage.setItem
 function maxCreated(list){ let m = ""; for(const x of (list || [])){ if(x.created_at && (!m || Date.parse(x.created_at) > Date.parse(m))) m = x.created_at; } return m; }
 function updateChatBadge(){
   let n = 0;
-  if(chatReadAt){ const t = Date.parse(chatReadAt); n = chatMsgs.filter(m => m.admin_id !== adminId && Date.parse(m.created_at) > t).length; }
+  if(chatReadAt && !chatOpen){ const t = Date.parse(chatReadAt); n = chatMsgs.filter(m => m.admin_id !== adminId && Date.parse(m.created_at) > t).length; }
   const b = $("chatbadge"), fab = $("chatfab");
   if(b){ b.hidden = n === 0; b.textContent = n > 99 ? "99+" : String(n); }
   if(fab) fab.title = n ? "Чат админов: " + (n > 99 ? "99+" : n) + " новых" : "Чат админов";
@@ -205,6 +241,7 @@ async function pollChat(){
     } else if(chatOpen && latest && Date.parse(latest) > Date.parse(chatReadAt)){
       saveReadMark(latest);
     }
+    if(chatOpen) paintChat();
     updateChatBadge();
   } catch(e) {}
 }
@@ -225,7 +262,7 @@ function start(){
   loadReadMark();
   pollChat();
   stopChatPoll();
-  chatPollTimer = setInterval(pollChat, 8000);
+  chatPollTimer = setInterval(pollChat, 5000);
   getJSON("/api/admin/maintenance").then(j => { maint = !!(j && j.enabled); draw(); }).catch(() => {});
   load();
 }
@@ -255,6 +292,7 @@ function draw(){
     bar.append(mb);
   }
   bar.append(el("span", {className:"who", textContent:"Вы: " + (adminName || "админ") + (isPrimary ? " (основной)" : "")}));
+  bar.append(el("button", {textContent:"Выйти", title:"Выйти из админки", onclick:logout}));
   const list = $("list"); list.innerHTML = "";
   const shown = rows.filter(r => match(r,filter));
   if(!shown.length){ list.append(el("p", {className:"empty", textContent:"Здесь пока пусто."})); return; }
@@ -268,40 +306,25 @@ function draw(){
   });
 }
 
-async function openChat(){
-  const s = $("sheet"); s.innerHTML = ""; stopPoll(); chatOpen = true;
-  const x = el("button", {className:"x", textContent:"×"}); x.onclick = close;
-  const box = el("div", {className:"msgs"});
-  const {form, input, btn} = chatForm("Сообщение всем админам…");
-  const err = el("div", {className:"msg"});
-  s.append(x, el("h2", {textContent:"Чат админов"}),
-    el("p", {className:"empty", textContent:"Общий чат. Сообщения видны всем админам, имена подписаны."}),
-    box, form, err);
-  async function refresh(){
-    try {
-      const list = await getJSON("/api/chat");
-      if(list){
-        chatMsgs = list;
-        paintMsgs(box, list, "Пока никто ничего не написал.");
-        const latest = maxCreated(list);
-        if(latest) saveReadMark(latest);
-        updateChatBadge();
-      }
-    }
-    catch(e){ err.textContent = e.message; }
-  }
-  form.onsubmit = async ev => {
-    ev.preventDefault(); err.textContent = "";
-    const text = input.value.trim(); if(!text) return;
-    btn.disabled = true;
-    try { await postText("/api/chat", text); input.value = ""; await refresh(); }
-    catch(e){ err.textContent = e.message; }
-    btn.disabled = false; input.focus();
-  };
-  await refresh();
-  pollTimer = setInterval(refresh, 3000);
-  $("modal").classList.add("show");
-  input.focus();
+function paintChat(){
+  if(chatOpen) paintMsgs($("chatbox"), chatMsgs, "Пока никто ничего не написал.");
+}
+function openChat(){
+  if(chatOpen){ closeChat(); return; }
+  chatOpen = true;
+  $("chaterr").textContent = "";
+  $("chatwin").hidden = false;
+  paintChat();
+  const latest = maxCreated(chatMsgs); if(latest) saveReadMark(latest);
+  updateChatBadge();
+  pollChat();
+  $("chatinput").focus();
+}
+function closeChat(){
+  chatOpen = false;
+  const w = $("chatwin"); if(w) w.hidden = true;
+  const e = $("chaterr"); if(e) e.textContent = "";
+  updateChatBadge();
 }
 
 async function openAdmins(){
@@ -445,8 +468,19 @@ async function patch(r, body){
 }
 function close(){ stopPoll(); chatOpen = false; $("modal").classList.remove("show"); }
 $("modal").onclick = e => { if(e.target.id==="modal") close(); };
-addEventListener("keydown", e => { if(e.key==="Escape") close(); });
+addEventListener("keydown", e => { if(e.key==="Escape"){ if($("modal").classList.contains("show")) close(); else if(chatOpen) closeChat(); } });
 $("chatfab").onclick = openChat;
+$("chatclose").onclick = closeChat;
+$("chatform").onsubmit = async ev => {
+  ev.preventDefault();
+  const input = $("chatinput"), btn = $("chatsend");
+  const text = input.value.trim(); if(!text) return;
+  $("chaterr").textContent = "";
+  btn.disabled = true;
+  try { await postText("/api/chat", text); input.value = ""; await pollChat(); }
+  catch(e){ $("chaterr").textContent = e.message; }
+  btn.disabled = false; input.focus();
+};
 if(token) start();
 
 // Если бэкенд недоступен — показываем заглушку «тех.работы» и пробуем перезагрузиться.
