@@ -73,7 +73,12 @@ button:focus-visible,input:focus{outline:none;border-color:var(--acc);box-shadow
 .hist{margin-top:4px}
 .hist .h{padding:7px 0;border-top:1px solid var(--line);color:var(--dim);font-size:.85rem}
 .hist .h b{color:var(--txt);font-weight:600}
-@media(max-width:560px){.addform{grid-template-columns:1fr}}
+.fab{position:fixed;right:18px;bottom:22px;width:56px;height:56px;border-radius:50%;background:var(--card2);border:1.5px solid var(--line);color:var(--txt);display:flex;align-items:center;justify-content:center;box-shadow:0 10px 28px rgba(0,0,0,.45);z-index:60;padding:0;transition:border-color .15s,color .15s,transform .12s}
+.fab:hover{border-color:var(--acc);color:var(--acc);transform:translateY(-2px)}
+.fab svg{width:26px;height:26px;display:block}
+.fab-badge{position:absolute;top:-5px;right:-5px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--hot);color:#fff;font-size:.72rem;font-weight:800;line-height:22px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.fab-badge[hidden]{display:none}
+@media(max-width:560px){.addform{grid-template-columns:1fr}.fab{right:14px;bottom:16px}}
 a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(255,209,102,.35)}
 a:hover{border-bottom-color:var(--acc)}
 </style></head><body><main>
@@ -87,6 +92,10 @@ a:hover{border-bottom-color:var(--acc)}
 <div id="app" hidden>
   <div class="bar" id="bar"></div>
   <div id="list"></div>
+  <button class="fab" id="chatfab" type="button" title="Чат админов" aria-label="Чат админов">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+    <span class="fab-badge" id="chatbadge" hidden></span>
+  </button>
 </div>
 
 <div id="modal"><div class="sheet" id="sheet"></div></div>
@@ -98,6 +107,8 @@ const API_URL = /^(www\.)?school5\.fun$/.test(location.hostname) ? "https://api.
 
 let token = sessionStorage.getItem("tk"), rows = [], filter = "all", maint = false;
 let adminId = sessionStorage.getItem("aid"), adminName = sessionStorage.getItem("anm"), pollTimer = null;
+let isPrimary = sessionStorage.getItem("ap") === "1" || adminId === "primary";
+let chatMsgs = [], chatReadAt = "", chatPollTimer = null, chatOpen = false;
 const MARK = {ok:"✅", no:"❌", maybe:"❓"};
 const STATUS_TEXT = {ok:"✅ поставлю", no:"❌ не ставить", maybe:"❓ под вопросом"};
 const FILTERS = [["all","Все"],["new","Не смотрел"],["ok","✅"],["no","❌"],["maybe","❓"]];
@@ -114,13 +125,15 @@ $("login").onsubmit = async ev => {
     if(!r.ok){ $("lerr").textContent = (await r.json().catch(() => ({}))).error || "Неверный пароль"; return; }
     const j = await r.json();
     token = j.token; adminId = j.admin && j.admin.id; adminName = j.admin && j.admin.name;
-    sessionStorage.setItem("tk", token); sessionStorage.setItem("aid", adminId || ""); sessionStorage.setItem("anm", adminName || "");
+    isPrimary = !!(j.admin && j.admin.primary);
+    sessionStorage.setItem("tk", token); sessionStorage.setItem("aid", adminId || ""); sessionStorage.setItem("anm", adminName || ""); sessionStorage.setItem("ap", isPrimary ? "1" : "0");
     start();
   } catch(e) { $("lerr").textContent = "Сервер недоступен"; }
 };
 
 function stopPoll(){ if(pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
-function logout(){ stopPoll(); sessionStorage.removeItem("tk"); sessionStorage.removeItem("aid"); sessionStorage.removeItem("anm"); token = adminId = adminName = null; close(); $("app").hidden = true; $("login").hidden = false; }
+function stopChatPoll(){ if(chatPollTimer){ clearInterval(chatPollTimer); chatPollTimer = null; } }
+function logout(){ stopPoll(); stopChatPoll(); chatMsgs = []; chatOpen = false; sessionStorage.removeItem("tk"); sessionStorage.removeItem("aid"); sessionStorage.removeItem("anm"); sessionStorage.removeItem("ap"); token = adminId = adminName = null; isPrimary = false; close(); updateChatBadge(); $("app").hidden = true; $("login").hidden = false; }
 
 async function getJSON(url){
   const r = await fetch(API_URL + url, {headers:H()});
@@ -165,6 +178,36 @@ function chatForm(placeholder){
   const form = el("form", {className:"chatform"}); form.append(input, btn);
   return {form, input, btn};
 }
+function readKey(){ return "chatRead:" + (adminId || ""); }
+function loadReadMark(){ try { chatReadAt = localStorage.getItem(readKey()) || ""; } catch(e) { chatReadAt = ""; } }
+function saveReadMark(v){ chatReadAt = v || ""; try { if(v) localStorage.setItem(readKey(), v); } catch(e) {} }
+function maxCreated(list){ let m = ""; for(const x of (list || [])){ if(x.created_at && (!m || Date.parse(x.created_at) > Date.parse(m))) m = x.created_at; } return m; }
+function updateChatBadge(){
+  let n = 0;
+  if(chatReadAt){ const t = Date.parse(chatReadAt); n = chatMsgs.filter(m => m.admin_id !== adminId && Date.parse(m.created_at) > t).length; }
+  const b = $("chatbadge"), fab = $("chatfab");
+  if(b){ b.hidden = n === 0; b.textContent = n > 99 ? "99+" : String(n); }
+  if(fab) fab.title = n ? "Чат админов: " + (n > 99 ? "99+" : n) + " новых" : "Чат админов";
+}
+// Общий чат: опрашиваем и показываем на плавающей кнопке число непрочитанных сообщений от других админов.
+async function pollChat(){
+  if(!token || !adminId) return;
+  try {
+    const r = await fetch(API_URL + "/api/chat", {headers:H()});
+    if(r.status === 401){ logout(); return; }
+    if(!r.ok) return;
+    const list = await r.json();
+    chatMsgs = list;
+    const latest = maxCreated(list);
+    if(!chatReadAt){
+      // первый вход на этом браузере: старая переписка не считается новой
+      if(latest) saveReadMark(latest);
+    } else if(chatOpen && latest && Date.parse(latest) > Date.parse(chatReadAt)){
+      saveReadMark(latest);
+    }
+    updateChatBadge();
+  } catch(e) {}
+}
 async function load(){
   try {
     const r = await fetch(API_URL + "/api/requests", {headers:H()});
@@ -178,6 +221,11 @@ async function load(){
 }
 function start(){
   $("login").hidden = true; $("app").hidden = false;
+  isPrimary = sessionStorage.getItem("ap") === "1" || adminId === "primary";
+  loadReadMark();
+  pollChat();
+  stopChatPoll();
+  chatPollTimer = setInterval(pollChat, 8000);
   getJSON("/api/admin/maintenance").then(j => { maint = !!(j && j.enabled); draw(); }).catch(() => {});
   load();
 }
@@ -200,12 +248,13 @@ function draw(){
     const b = el("button", {textContent: t+" "+n, className: filter===k ? "on" : ""}); b.onclick = () => { filter = k; draw(); }; bar.append(b);
   });
   bar.append(el("button", {textContent:"Обновить", onclick:load}));
-  bar.append(el("button", {textContent:"Чат", onclick:openChat}));
-  bar.append(el("button", {textContent:"Админы", onclick:openAdmins}));
-  const mb = el("button", {textContent: maint ? "Тех.работы: вкл" : "Тех.работы: выкл", className: maint ? "on" : "", onclick:toggleMaint});
-  if(maint) mb.title = "Сайт показывает заглушку, форма заказа закрыта";
-  bar.append(mb);
-  bar.append(el("span", {className:"who", textContent:"Вы: " + (adminName || "админ")}));
+  if(isPrimary){
+    bar.append(el("button", {textContent:"Админы", onclick:openAdmins}));
+    const mb = el("button", {textContent: maint ? "Тех.работы: вкл" : "Тех.работы: выкл", className: maint ? "on" : "", onclick:toggleMaint});
+    if(maint) mb.title = "Сайт показывает заглушку, форма заказа закрыта";
+    bar.append(mb);
+  }
+  bar.append(el("span", {className:"who", textContent:"Вы: " + (adminName || "админ") + (isPrimary ? " (основной)" : "")}));
   const list = $("list"); list.innerHTML = "";
   const shown = rows.filter(r => match(r,filter));
   if(!shown.length){ list.append(el("p", {className:"empty", textContent:"Здесь пока пусто."})); return; }
@@ -220,7 +269,7 @@ function draw(){
 }
 
 async function openChat(){
-  const s = $("sheet"); s.innerHTML = ""; stopPoll();
+  const s = $("sheet"); s.innerHTML = ""; stopPoll(); chatOpen = true;
   const x = el("button", {className:"x", textContent:"×"}); x.onclick = close;
   const box = el("div", {className:"msgs"});
   const {form, input, btn} = chatForm("Сообщение всем админам…");
@@ -229,7 +278,16 @@ async function openChat(){
     el("p", {className:"empty", textContent:"Общий чат. Сообщения видны всем админам, имена подписаны."}),
     box, form, err);
   async function refresh(){
-    try { const list = await getJSON("/api/chat"); if(list) paintMsgs(box, list, "Пока никто ничего не написал."); }
+    try {
+      const list = await getJSON("/api/chat");
+      if(list){
+        chatMsgs = list;
+        paintMsgs(box, list, "Пока никто ничего не написал.");
+        const latest = maxCreated(list);
+        if(latest) saveReadMark(latest);
+        updateChatBadge();
+      }
+    }
     catch(e){ err.textContent = e.message; }
   }
   form.onsubmit = async ev => {
@@ -247,6 +305,7 @@ async function openChat(){
 }
 
 async function openAdmins(){
+  if(!isPrimary) return;
   const s = $("sheet"); s.innerHTML = ""; stopPoll();
   const x = el("button", {className:"x", textContent:"×"}); x.onclick = close;
   const list = el("div");
@@ -384,9 +443,10 @@ async function patch(r, body){
   if(res.status === 401){ close(); logout(); return false; }
   if(res.ok) Object.assign(r, body); draw(); return true;
 }
-function close(){ stopPoll(); $("modal").classList.remove("show"); }
+function close(){ stopPoll(); chatOpen = false; $("modal").classList.remove("show"); }
 $("modal").onclick = e => { if(e.target.id==="modal") close(); };
 addEventListener("keydown", e => { if(e.key==="Escape") close(); });
+$("chatfab").onclick = openChat;
 if(token) start();
 
 // Если бэкенд недоступен — показываем заглушку «тех.работы» и пробуем перезагрузиться.

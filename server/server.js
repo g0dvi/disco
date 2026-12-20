@@ -128,7 +128,13 @@ function createApp(opts) {
     if (!good || !(Number(exp) > Date.now())) fail(401, "Нужно войти заново");
     const admin = q.getAdmin.get(id);
     if (!admin) fail(401, "Нужно войти заново");
-    return {id: admin.id, name: admin.name};
+    return {id: admin.id, name: admin.name, primary: !!admin.primary_admin};
+  }
+  // Управлять админами и включать тех.работы может только основной (главный) админ.
+  function requirePrimary(req) {
+    const admin = requireAdmin(req);
+    if (!admin.primary) fail(403, "Это может делать только основной админ");
+    return admin;
   }
 
   const failedLogins = new Map();
@@ -155,7 +161,7 @@ function createApp(opts) {
       return [200, {enabled: isMaint()}];
     },
     "POST /api/admin/maintenance": async req => {
-      requireAdmin(req);
+      requirePrimary(req);
       const {enabled} = await readJson(req);
       if (typeof enabled !== "boolean") fail(400, "Неверное значение");
       q.setSetting.run("maintenance", enabled ? "1" : "0");
@@ -232,14 +238,14 @@ function createApp(opts) {
         fail(401, "Неверный пароль");
       }
       const exp = now + cfg.tokenTtl;
-      return [200, {token: makeToken(admin.id, exp), admin: {id: admin.id, name: admin.name}}];
+      return [200, {token: makeToken(admin.id, exp), admin: {id: admin.id, name: admin.name, primary: !!admin.primary_admin}}];
     },
     "GET /api/admins": async req => {
       requireAdmin(req);
       return [200, q.listAdmins.all().map(a => ({id: a.id, name: a.name, primary: !!a.primary_admin}))];
     },
     "POST /api/admins": async req => {
-      requireAdmin(req);
+      requirePrimary(req);
       const b = await readJson(req);
       const name = str(b.name, 50);
       const password = String(b.password ?? "");
@@ -251,7 +257,7 @@ function createApp(opts) {
       return [201, {id}];
     },
     "DELETE /api/admins/:id": async (req, id) => {
-      requireAdmin(req);
+      requirePrimary(req);
       if (id === "primary") fail(400, "Основного админа удалить нельзя");
       if (!q.dropAdmin.run(id).changes) fail(404, "Админ не найден");
       return [200, {ok: true}];

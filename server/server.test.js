@@ -321,6 +321,20 @@ test("admin can switch manual maintenance mode on and off", async t => {
   assert.equal((await s.call("/api/admin/maintenance")).status, 401);
   assert.equal((await s.json("/api/admin/maintenance", "POST", {enabled: true})).status, 401);
 
+  // обычный админ не может включать тех.работы и управлять админами
+  const created = await s.json("/api/admins", "POST", {name: "Петя", password: "petya-pass"}, auth);
+  const {id: petyaId} = await created.json();
+  const petya = await login(s, "petya-pass");
+  const petyaLogin = await (await s.json("/api/login", "POST", {password: "petya-pass"})).json();
+  const primaryLogin = await (await s.json("/api/login", "POST", {password: PASSWORD})).json();
+  assert.equal(primaryLogin.admin.primary, true);
+  assert.equal(petyaLogin.admin.primary, false);
+  assert.equal((await s.json("/api/admin/maintenance", "POST", {enabled: true}, petya)).status, 403);
+  assert.equal((await s.json("/api/admin/maintenance", "GET", undefined, petya)).status, 200);
+  assert.equal((await s.json("/api/admins", "POST", {name: "Вася", password: "vasya-pass"}, petya)).status, 403);
+  assert.equal((await s.call("/api/admins/" + petyaId, {method: "DELETE", headers: petya})).status, 403);
+  assert.equal((await s.call("/api/admins", {headers: petya})).status, 200);
+
   const initial = await s.json("/api/admin/maintenance", "GET", undefined, auth);
   assert.equal(initial.status, 200);
   assert.deepEqual(await initial.json(), {enabled: false});
