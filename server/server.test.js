@@ -568,15 +568,67 @@ test("repeatedly submitting too fast bans the IP, blocks uploads and can be unba
   await s.json("/api/admins", "POST", {name: "Петя", password: "petya-pass"}, primary);
   const extra = await login(s, "petya-pass");
   const list = await (await s.call("/api/bans", {headers: primary})).json();
-  assert.equal(list.length, 1);
-  assert.equal(list[0].ip, "198.51.100.7");
-  assert.equal(list[0].strikes, 3);
+  assert.equal(list.ips.length, 1);
+  assert.equal(list.ips[0].ip, "198.51.100.7");
+  assert.equal(list.ips[0].strikes, 3);
+  assert.equal(list.ips[0].bans, 1);
+  assert.ok(list.ips[0].retryAfter > 500 && list.ips[0].retryAfter <= 600, "первый бан — 10 минут");
+  assert.deepEqual(list.devices, []);
   assert.equal((await s.call("/api/bans", {headers: extra})).status, 200);
   assert.equal((await s.call("/api/bans/198.51.100.7", {method: "DELETE", headers: extra})).status, 403);
   assert.equal((await s.call("/api/bans/198.51.100.7", {method: "DELETE", headers: primary})).status, 200);
   assert.equal((await s.call("/api/bans/198.51.100.7", {method: "DELETE", headers: primary})).status, 404);
   assert.equal((await submitFrom("198.51.100.7, 172.18.0.2", "after unban")).status, 200);
-  assert.deepEqual(await (await s.call("/api/bans", {headers: primary})).json(), []);
+  assert.deepEqual(await (await s.call("/api/bans", {headers: primary})).json(), {ips: [], devices: []});
+});
+
+test("device fingerprint bans work across IPs, escalate 10 min → 1 hour and can be unbanned", async t => {
+  const s = await start(t, {submitCooldown: 400, submitBanAfter: 2, submitBanShortMs: 300, submitBanMs: 3600e3});
+  const DEV = "a1b2c3d4e5f60718";
+  const send = (ip, note, dev = DEV) => s.call("/api/submit", {method: "POST",
+    headers: {"Content-Type": "application/json", "X-Forwarded-For": ip, "X-Device-Id": dev},
+    body: JSON.stringify({grade: "8-11", note, songs: [], banned: []})});
+  const up = (ip, dev = DEV) => s.call("/api/uploads", {method: "POST",
+    headers: {"Content-Type": "application/json", "X-Forwarded-For": ip, "X-Device-Id": dev},
+    body: JSON.stringify({name: "a.mp3", size: 10})});
+
+  // Первая заявка с устройства проходит
+  assert.equal((await send("203.0.113.1", "first")).status, 200);
+  // С других IP, но с того же устройства слишком часто → бан устройства (IP при этом разные)
+  assert.equal((await send("203.0.113.2", "spam 1")).status, 429);
+  const firstBan = await send("203.0.113.3", "spam 2");
+  assert.equal(firstBan.status, 403);
+  const fb = await firstBan.json();
+  assert.equal(fb.banned, true);
+  assert.ok(fb.retryAfter >= 1 && fb.retryAfter <= 300, "первый бан короткий (10 мин)"); // 300 мс в тесте
+  // даже с нового IP устройство не может загружать файлы
+  assert.equal((await up("203.0.113.4")).status, 403);
+  assert.equal((await send("203.0.113.4", "still banned")).status, 403);
+
+  await new Promise(r => setTimeout(r, 450));
+  // после короткого бана снова можно; повторное нарушение — уже длинный бан (1 час)
+  assert.equal((await send("203.0.113.5", "after short ban")).status, 200);
+  assert.equal((await send("203.0.113.6", "spam again 1")).status, 429);
+  const longBan = await send("203.0.113.7", "spam again 2");
+  assert.equal(longBan.status, 403);
+  const lb = await longBan.json();
+  assert.ok(lb.retryAfter > 3000 && lb.retryAfter <= 3600);
+
+  const primary = await login(s);
+  const list = await (await s.call("/api/bans", {headers: primary})).json();
+  assert.equal(list.ips.length, 0);
+  assert.equal(list.devices.length, 1);
+  assert.equal(list.devices[0].device_id, DEV);
+  assert.equal(list.devices[0].bans, 2);
+
+  await s.json("/api/admins", "POST", {name: "Петя", password: "petya-pass"}, primary);
+  const extra = await login(s, "petya-pass");
+  assert.equal((await s.call("/api/device-bans/" + DEV, {method: "DELETE", headers: extra})).status, 403);
+  assert.equal((await s.call("/api/device-bans/" + DEV, {method: "DELETE", headers: primary})).status, 200);
+  // после ручной разблокировки устройство снова может отправлять (в т.ч. загружать)
+  await new Promise(r => setTimeout(r, 450));
+  assert.equal((await send("203.0.113.8", "after unban")).status, 200);
+  assert.equal((await up("203.0.113.8")).status, 201);
 });
 
 test("cleanup drops abandoned uploads but keeps fresh ones", async t => {

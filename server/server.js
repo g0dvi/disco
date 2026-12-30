@@ -89,9 +89,16 @@ function openDb(dataDir) {
     create table if not exists dividers (id text primary key, label text not null, anchor_id text,
       anchor_created_at text not null, created_at text not null);
     create table if not exists ip_bans (ip text primary key, until integer not null default 0,
-      strikes integer not null default 0, first_strike integer not null, updated_at integer not null);
+      strikes integer not null default 0, first_strike integer not null, updated_at integer not null,
+      bans integer not null default 0);
+    create table if not exists device_bans (device_id text primary key, until integer not null default 0,
+      strikes integer not null default 0, first_strike integer not null, updated_at integer not null,
+      bans integer not null default 0);
     create index if not exists idx_history_request on request_history (request_id, created_at);
     create index if not exists idx_messages_request on messages (request_id, created_at);`);
+  // Миграция для баз, созданных до появления счётчика банов
+  const ipBanCols = db.prepare("pragma table_info(ip_bans)").all().map(c => c.name);
+  if (!ipBanCols.includes("bans")) db.exec("alter table ip_bans add column bans integer not null default 0");
   return db;
 }
 
@@ -114,7 +121,8 @@ function createApp(opts) {
   const cfg = {
     maxFile: 200 * MB, chunkMax: 16 * MB, minFree: 1024 * MB, uploadTtl: 2 * 3600e3, tokenTtl: 30 * 24 * 3600e3,
     maxPendingBytes: 1500 * MB, maxPendingCount: 300, maxUploadsPerIp: 60, uploadWindow: 10 * 60e3,
-    submitCooldown: 10e3, submitBanAfter: 5, submitStrikeWindow: 10 * 60e3, submitBanMs: 60 * 60e3, ...opts
+    submitCooldown: 10e3, submitBanAfter: 5, submitStrikeWindow: 10 * 60e3,
+    submitBanShortMs: 10 * 60e3, submitBanMs: 60 * 60e3, banMemory: 7 * 24 * 3600e3, ...opts
   };
   const tmpDir = path.join(cfg.dataDir, "tmp"), filesDir = path.join(cfg.dataDir, "files");
   const db = openDb(cfg.dataDir);
@@ -152,11 +160,19 @@ function createApp(opts) {
     getSetting: db.prepare("select value from settings where key = ?"),
     setSetting: db.prepare("insert into settings (key, value) values (?, ?) on conflict(key) do update set value = excluded.value"),
     getBan: db.prepare("select * from ip_bans where ip = ?"),
-    setBan: db.prepare(`insert into ip_bans (ip, until, strikes, first_strike, updated_at) values (?, ?, ?, ?, ?)
-      on conflict(ip) do update set until = excluded.until, strikes = excluded.strikes, first_strike = excluded.first_strike, updated_at = excluded.updated_at`),
+    setBan: db.prepare(`insert into ip_bans (ip, until, strikes, first_strike, updated_at, bans) values (?, ?, ?, ?, ?, ?)
+      on conflict(ip) do update set until = excluded.until, strikes = excluded.strikes, first_strike = excluded.first_strike,
+        updated_at = excluded.updated_at, bans = excluded.bans`),
     dropBan: db.prepare("delete from ip_bans where ip = ?"),
     listBans: db.prepare("select * from ip_bans where until > ? order by until desc"),
-    pruneBans: db.prepare("delete from ip_bans where (until > 0 and until <= ?) or (until = 0 and updated_at < ?)"),
+    pruneBans: db.prepare("delete from ip_bans where updated_at < ?"),
+    getDeviceBan: db.prepare("select * from device_bans where device_id = ?"),
+    setDeviceBan: db.prepare(`insert into device_bans (device_id, until, strikes, first_strike, updated_at, bans) values (?, ?, ?, ?, ?, ?)
+      on conflict(device_id) do update set until = excluded.until, strikes = excluded.strikes, first_strike = excluded.first_strike,
+        updated_at = excluded.updated_at, bans = excluded.bans`),
+    dropDeviceBan: db.prepare("delete from device_bans where device_id = ?"),
+    listDeviceBans: db.prepare("select * from device_bans where until > ? order by until desc"),
+    pruneDeviceBans: db.prepare("delete from device_bans where updated_at < ?"),
   };
 
   // Основной пароль всегда берём из ADMIN_PASSWORD, поэтому его можно сменить
@@ -187,48 +203,72 @@ function createApp(opts) {
   const submitTimes = new Map();
   const uploadTimes = new Map();
   const lastSubmit = new Map();
+  const lastSubmitDev = new Map();
   const clientIp = pickClientIp;
+  const deviceId = req => {
+    const v = String(req.headers["x-device-id"] || "").trim().toLowerCase();
+    return /^[a-f0-9]{16,64}$/.test(v) ? v : null;
+  };
   // Чистим старые записи лимитов, чтобы подделанные IP не раздували память
   function pruneLimits(now) {
     if (submitTimes.size > 5000) for (const [k, times] of submitTimes) if (!times.length || now - times[times.length - 1] > 60e3) submitTimes.delete(k);
     if (uploadTimes.size > 5000) for (const [k, times] of uploadTimes) if (!times.length || now - times[times.length - 1] > cfg.uploadWindow) uploadTimes.delete(k);
     if (failedLogins.size > 5000) for (const [k, f] of failedLogins) if (!f || f.until < now) failedLogins.delete(k);
     if (lastSubmit.size > 5000) for (const [k, t] of lastSubmit) if (now - t > cfg.submitCooldown) lastSubmit.delete(k);
+    if (lastSubmitDev.size > 5000) for (const [k, t] of lastSubmitDev) if (now - t > cfg.submitCooldown) lastSubmitDev.delete(k);
   }
-  // Бан по IP за слишком частые заявки (храним в БД, чтобы не сбрасывался при перезапуске)
-  function activeBan(ip, now = Date.now()) {
-    const b = q.getBan.get(ip);
-    return b && b.until > now ? b : null;
+
+  // Бан за слишком частые заявки: по IP и по «отпечатку» браузера (устройству).
+  // Храним в БД, чтобы не сбрасывался при перезапуске. Первый бан — 10 минут, повторный — 1 час.
+  const fmtWait = sec => sec >= 3600 ? Math.ceil(sec / 3600) + " ч" : sec >= 60 ? Math.ceil(sec / 60) + " мин" : sec + " с";
+  const BAN_KINDS = {
+    ip: {get: q.getBan, set: q.setBan, drop: q.dropBan},
+    device: {get: q.getDeviceBan, set: q.setDeviceBan, drop: q.dropDeviceBan},
+  };
+  function activeBanRows(req, now = Date.now()) {
+    const rows = [q.getBan.get(clientIp(req))];
+    const dev = deviceId(req);
+    if (dev) rows.push(q.getDeviceBan.get(dev));
+    return rows.filter(b => b && b.until > now);
   }
   function assertNotBanned(req, now = Date.now()) {
-    const b = activeBan(clientIp(req), now);
-    if (!b) return;
-    const sec = Math.max(1, Math.ceil((b.until - now) / 1000));
-    fail(403, "Слишком частые заявки: доступ заблокирован ещё на " + Math.max(1, Math.ceil(sec / 60)) + " мин", {banned: true, retryAfter: sec});
+    const bans = activeBanRows(req, now);
+    if (!bans.length) return;
+    const until = Math.max(...bans.map(b => b.until));
+    const sec = Math.max(1, Math.ceil((until - now) / 1000));
+    fail(403, "Слишком частые заявки: доступ заблокирован ещё на " + fmtWait(sec), {banned: true, retryAfter: sec});
   }
-  function strikeIp(ip, now = Date.now()) {
-    let b = q.getBan.get(ip);
-    if (b && b.until > 0 && b.until <= now) { q.dropBan.run(ip); b = null; }
-    if (b && b.until === 0 && now - b.updated_at > cfg.submitStrikeWindow) { q.dropBan.run(ip); b = null; }
+  function strike(kind, id, now) {
+    const t = BAN_KINDS[kind];
+    let b = t.get.get(id);
+    if (b && now - b.updated_at > cfg.banMemory) { t.drop.run(id); b = null; }
+    if (b && b.until > 0 && b.until <= now) b = {...b, until: 0, strikes: 0};
+    else if (b && b.until === 0 && now - b.updated_at > cfg.submitStrikeWindow) b = {...b, strikes: 0};
     const strikes = (b ? b.strikes : 0) + 1;
-    const first = b ? b.first_strike : now;
+    const first = strikes === 1 ? now : b.first_strike;
+    const prev = b ? (b.bans || 0) : 0;
     if (strikes >= cfg.submitBanAfter) {
-      const until = now + cfg.submitBanMs;
-      q.setBan.run(ip, until, strikes, first, now);
-      return {banned: true, until, strikes};
+      const until = now + (prev > 0 ? cfg.submitBanMs : cfg.submitBanShortMs);
+      t.set.run(id, until, strikes, first, now, prev + 1);
+      return {banned: true, until, strikes, bans: prev + 1};
     }
-    q.setBan.run(ip, 0, strikes, first, now);
-    return {banned: false, until: 0, strikes};
+    t.set.run(id, 0, strikes, first, now, prev);
+    return {banned: false, until: 0, strikes, bans: prev};
   }
   function violation(req, now, leftSec) {
-    const ip = clientIp(req);
-    const s = strikeIp(ip, now);
-    if (s.banned) {
-      const sec = Math.ceil((s.until - now) / 1000);
-      fail(403, "Слишком частые заявки: доступ заблокирован на " + Math.max(1, Math.ceil(sec / 60)) + " мин", {banned: true, retryAfter: sec});
+    const dev = deviceId(req);
+    const sIp = strike("ip", clientIp(req), now);
+    const sDev = dev ? strike("device", dev, now) : null;
+    const banned = [sIp, sDev].filter(s => s && s.banned);
+    if (banned.length) {
+      const sec = Math.max(1, Math.ceil((Math.max(...banned.map(s => s.until)) - now) / 1000));
+      fail(403, "Слишком частые заявки: доступ заблокирован ещё на " + fmtWait(sec), {banned: true, retryAfter: sec});
     }
+    const strikes = Math.max(sIp.strikes, sDev ? sDev.strikes : 0);
+    const leftToBan = Math.max(cfg.submitBanAfter - strikes, 0);
     fail(429, "Слишком часто: следующую заявку можно отправить через " + Math.max(1, leftSec) + " с" +
-      (s.strikes >= cfg.submitBanAfter - 1 ? " (ещё одно нарушение — и доступ заблокируется)" : ""), {retryAfter: Math.max(1, leftSec), strikes: s.strikes});
+      (leftToBan <= 1 ? " (следующее нарушение — и доступ заблокируется)" : " (ещё " + leftToBan + " наруш. до блокировки)"),
+      {retryAfter: Math.max(1, leftSec), strikes});
   }
 
   const tmpPath = id => path.join(tmpDir, id);
@@ -253,13 +293,23 @@ function createApp(opts) {
     "GET /api/bans": async req => {
       requireAdmin(req);
       const now = Date.now();
-      q.pruneBans.run(now, now - cfg.submitStrikeWindow);
-      return [200, q.listBans.all(now).map(b => ({ip: b.ip, until: b.until, strikes: b.strikes,
-        retryAfter: Math.max(1, Math.ceil((b.until - now) / 1000))}))];
+      q.pruneBans.run(now - cfg.banMemory);
+      q.pruneDeviceBans.run(now - cfg.banMemory);
+      return [200, {
+        ips: q.listBans.all(now).map(b => ({ip: b.ip, until: b.until, strikes: b.strikes, bans: b.bans,
+          retryAfter: Math.max(1, Math.ceil((b.until - now) / 1000))})),
+        devices: q.listDeviceBans.all(now).map(b => ({device_id: b.device_id, until: b.until, strikes: b.strikes, bans: b.bans,
+          retryAfter: Math.max(1, Math.ceil((b.until - now) / 1000))})),
+      }];
     },
     "DELETE /api/bans/:ip": async (req, ip) => {
       requirePrimary(req);
       if (!q.dropBan.run(ip).changes) fail(404, "Этого IP нет в списке блокировок");
+      return [200, {ok: true}];
+    },
+    "DELETE /api/device-bans/:id": async (req, id) => {
+      requirePrimary(req);
+      if (!q.dropDeviceBan.run(id).changes) fail(404, "Этого устройства нет в списке блокировок");
       return [200, {ok: true}];
     },
     "POST /api/admin/maintenance": async req => {
@@ -335,8 +385,10 @@ function createApp(opts) {
       if (!hasContent) fail(400, "Заявка пустая: добавь хотя бы одну песню или напиши пожелание.");
       const ip = clientIp(req), now = Date.now();
       pruneLimits(now);
-      // Не чаще одной заявки в 10 секунд с одного адреса; злостные повторы банятся по IP
-      const last = lastSubmit.get(ip) || 0;
+      // Не чаще одной заявки в 10 секунд с одного адреса и с одного устройства;
+      // злостные повторы банятся по IP и по устройству
+      const dev = deviceId(req);
+      const last = Math.max(lastSubmit.get(ip) || 0, dev ? (lastSubmitDev.get(dev) || 0) : 0);
       if (now - last < cfg.submitCooldown) {
         violation(req, now, Math.ceil((cfg.submitCooldown - (now - last)) / 1000));
       }
@@ -351,6 +403,7 @@ function createApp(opts) {
       });
       times.push(now); submitTimes.set(ip, times);
       lastSubmit.set(ip, now);
+      if (dev) lastSubmitDev.set(dev, now);
       q.addRequest.run(crypto.randomUUID(), new Date().toISOString(), grade, str(body.note, 5000), JSON.stringify(songs), JSON.stringify(banned));
       return [200, {ok: true}];
     },
@@ -535,7 +588,7 @@ function createApp(opts) {
       if (origin && corsOrigins.has(origin)) {
         res.setHeader("Access-Control-Allow-Origin", origin);
         res.setHeader("Vary", "Origin");
-        res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+        res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Device-Id, Upload-Offset");
         res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
         res.setHeader("Access-Control-Max-Age", "86400");
       }
@@ -546,14 +599,16 @@ function createApp(opts) {
       const dv = pathname.match(/^\/api\/dividers\/([0-9a-f-]{36})$/);
       const a = pathname.match(/^\/api\/admins\/([A-Za-z0-9-]{1,40})$/);
       const bn = pathname.match(/^\/api\/bans\/([0-9a-fA-F:.]{3,45})$/);
+      const dbn = pathname.match(/^\/api\/device-bans\/([a-f0-9]{16,64})$/i);
       const route = sub ? routes[req.method + " /api/requests/:id/" + sub[2]]
         : m ? routes[req.method + " " + m[1] + "/:id"]
         : dv ? routes[req.method + " /api/dividers/:id"]
+        : dbn ? routes[req.method + " /api/device-bans/:id"]
         : bn ? routes[req.method + " /api/bans/:ip"]
         : a ? routes[req.method + " /api/admins/:id"]
         : routes[req.method + " " + pathname];
       if (!route) fail(404, "Не найдено");
-      const [status, data] = await route(req, sub ? sub[1] : dv ? dv[1] : m ? m[2] : bn ? bn[1] : a ? a[1] : undefined);
+      const [status, data] = await route(req, sub ? sub[1] : dv ? dv[1] : m ? m[2] : dbn ? dbn[1].toLowerCase() : bn ? bn[1] : a ? a[1] : undefined);
       send(res, status, data);
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e);
@@ -567,7 +622,8 @@ function createApp(opts) {
       fs.rmSync(tmpPath(id), {force: true});
       q.dropUpload.run(id);
     }
-    q.pruneBans.run(now, now - cfg.submitStrikeWindow);
+    q.pruneBans.run(now - cfg.banMemory);
+    q.pruneDeviceBans.run(now - cfg.banMemory);
   }
 
   return {server, db, cleanup};

@@ -128,6 +128,48 @@ a:hover{text-decoration:underline;text-underline-offset:2px}
 const API_URL = /^(www\.)?school5\.fun$/.test(location.hostname) ? "https://api.school5.fun" : "";
 const CHUNK = 4*1024*1024, MAX_FILE = 200*1024*1024, FILE_PARALLEL = 3, CHUNKS_PER_FILE = 6, MAX_CONNECTIONS = 6;
 
+// «Отпечаток» устройства для блокировки: случайный id в localStorage + характеристики браузера и железа.
+// Это не серийник как в Steam (браузер их не отдаёт), но переживает смену IP и VPN.
+const DEVICE_ID = (() => {
+  const KEY = "disco_device_v1";
+  let saved = "";
+  try { saved = localStorage.getItem(KEY) || ""; } catch(e) {}
+  if(!/^[a-f0-9]{16,32}$/.test(saved)){
+    const a = crypto.getRandomValues ? crypto.getRandomValues(new Uint8Array(12)) : Uint8Array.from({length:12}, () => Math.floor(Math.random()*256));
+    saved = [...a].map(b => b.toString(16).padStart(2, "0")).join("");
+    try { localStorage.setItem(KEY, saved); } catch(e) {}
+  }
+  const parts = [
+    navigator.userAgent, navigator.language, (navigator.languages || []).join(","),
+    screen.width + "x" + screen.height + "x" + (screen.colorDepth || 0),
+    new Date().getTimezoneOffset(), navigator.hardwareConcurrency || 0,
+    navigator.deviceMemory || 0, navigator.platform || "", saved
+  ];
+  try {
+    const c = document.createElement("canvas");
+    c.width = 200; c.height = 40;
+    const g = c.getContext("2d");
+    g.textBaseline = "top"; g.font = "16px sans-serif";
+    g.fillStyle = "#f60"; g.fillRect(0, 0, 80, 24);
+    g.fillStyle = "#069"; g.fillText("School disco \u266b 123", 2, 4);
+    parts.push(c.toDataURL().slice(-64));
+  } catch(e) {}
+  try {
+    const gl = document.createElement("canvas").getContext("webgl");
+    const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+    if(ext) parts.push(gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+  } catch(e) {}
+  const s = parts.join("|");
+  let h1 = 2166136261, h2 = 5381;
+  for(let i = 0; i < s.length; i++){
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619);
+    h2 = (Math.imul(h2, 33) + c) | 0;
+  }
+  const hex = (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
+  return (saved.slice(0, 8) + hex).slice(0, 32);
+})();
+
 // Куски одного файла уходят параллельно, до шести соединений сразу (лимит браузера на HTTP/1.1).
 // Это убирает ожидание ответа сервера после каждого куска и сильно ускоряет загрузку:
 // на замерах 24 МБ грузились ~0,5 МБ/с последовательно и ~3,7 МБ/с в шесть соединений.
@@ -193,7 +235,7 @@ function startUpload(d){
 async function sendFile(st){
   const f = st.file;
   try {
-    const r = await fetch(API_URL + "/api/uploads", {method:"POST", headers:{"Content-Type":"application/json"},
+    const r = await fetch(API_URL + "/api/uploads", {method:"POST", headers:{"Content-Type":"application/json", "X-Device-Id":DEVICE_ID},
       body:JSON.stringify({name:f.name, size:f.size, type:f.type})});
     const j = await r.json().catch(() => ({}));
     if(!r.ok) throw new Error(j.error || "Сервер не принял файл");
@@ -238,6 +280,7 @@ function sendChunk(st, start, end){
     const x = new XMLHttpRequest();
     x.open("PATCH", API_URL + "/api/uploads/" + st.id);
     x.setRequestHeader("Upload-Offset", start);
+    x.setRequestHeader("X-Device-Id", DEVICE_ID);
     x.timeout = 120000;
     x.upload.onprogress = e => { st.parts.set(start, e.loaded); st.paint(); };
     x.onload = () => {
@@ -335,7 +378,7 @@ document.getElementById("send").onclick = async function(){
     say("Отправляю…");
     const res = await fetch(API_URL + "/api/submit", {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
+      headers: {"Content-Type": "application/json", "X-Device-Id": DEVICE_ID},
       body: JSON.stringify({note, banned,
         songs: rows.map(r => ({title: r.title, author: r.author, when: r.when, upload: r.up ? r.up.id : null}))})
     });
