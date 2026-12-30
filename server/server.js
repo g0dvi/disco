@@ -87,7 +87,7 @@ function verifyPassword(password, stored) {
 function createApp(opts) {
   const cfg = {
     maxFile: 200 * MB, chunkMax: 16 * MB, minFree: 1024 * MB, uploadTtl: 2 * 3600e3, tokenTtl: 30 * 24 * 3600e3,
-    maxPendingBytes: 1500 * MB, maxPendingCount: 300, maxUploadsPerIp: 20, uploadWindow: 10 * 60e3, ...opts
+    maxPendingBytes: 1500 * MB, maxPendingCount: 300, maxUploadsPerIp: 60, uploadWindow: 10 * 60e3, ...opts
   };
   const tmpDir = path.join(cfg.dataDir, "tmp"), filesDir = path.join(cfg.dataDir, "files");
   const db = openDb(cfg.dataDir);
