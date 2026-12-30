@@ -391,7 +391,7 @@ function draw(){
       const b = el("button", {textContent: t+" "+n, className: filter===k ? "on" : ""}); b.onclick = () => { filter = k; draw(); }; bar.append(b);
     });
     bar.append(el("button", {textContent:"Обновить", onclick:load}));
-    if(rows.length) bar.append(el("button", {textContent:"Выбрать", onclick:() => { selecting = true; selected.clear(); draw(); }}));
+    if(rows.length && isPrimary) bar.append(el("button", {textContent:"Выбрать", onclick:() => { selecting = true; selected.clear(); draw(); }}));
     if(isPrimary){
       bar.append(el("button", {textContent:"Разделитель", className:"primary", onclick:openTopDivider}));
       bar.append(el("button", {textContent:"Админы", onclick:openAdmins}));
@@ -476,7 +476,7 @@ async function openAdmins(){
   const x = el("button", {className:"x", textContent:"×"}); x.onclick = close;
   const list = el("div");
   const nm = el("input", {placeholder:"Имя", maxLength:50});
-  const pw = el("input", {type:"password", placeholder:"Пароль", autocomplete:"new-password"});
+  const pw = el("input", {type:"password", placeholder:"Пароль (минимум 8 символов)", autocomplete:"new-password", minLength:8});
   const add = el("button", {textContent:"Добавить админа"});
   const form = el("form", {className:"addform"}); form.append(nm, pw, add);
   const msg = el("div", {className:"msg"});

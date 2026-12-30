@@ -39,8 +39,11 @@ function readBody(req, limit) {
 }
 
 async function readJson(req) {
-  try { return JSON.parse((await readBody(req, MB)).toString("utf8")); }
+  let v;
+  try { v = JSON.parse((await readBody(req, MB)).toString("utf8")); }
   catch (e) { throw e instanceof HttpError ? e : new HttpError(400, "Неверные данные"); }
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new HttpError(400, "Неверные данные");
+  return v;
 }
 
 // В songs лежит JSON [{title, author, when, file, filename}], file — имя в DATA_DIR/files
@@ -82,7 +85,10 @@ function verifyPassword(password, stored) {
 }
 
 function createApp(opts) {
-  const cfg = {maxFile: 200 * MB, chunkMax: 16 * MB, minFree: 1024 * MB, uploadTtl: 24 * 3600e3, tokenTtl: 30 * 24 * 3600e3, ...opts};
+  const cfg = {
+    maxFile: 200 * MB, chunkMax: 16 * MB, minFree: 1024 * MB, uploadTtl: 2 * 3600e3, tokenTtl: 30 * 24 * 3600e3,
+    maxPendingBytes: 1500 * MB, maxPendingCount: 300, maxUploadsPerIp: 20, uploadWindow: 10 * 60e3, ...opts
+  };
   const tmpDir = path.join(cfg.dataDir, "tmp"), filesDir = path.join(cfg.dataDir, "files");
   const db = openDb(cfg.dataDir);
   const q = {
@@ -90,6 +96,7 @@ function createApp(opts) {
     getUpload: db.prepare("select * from uploads where id = ?"),
     dropUpload: db.prepare("delete from uploads where id = ?"),
     oldUploads: db.prepare("select id from uploads where created_at < ?"),
+    sumUploads: db.prepare("select coalesce(sum(size), 0) as total, count(*) as count from uploads"),
     addRequest: db.prepare("insert into requests (id, created_at, grade, note, songs, banned) values (?, ?, ?, ?, ?, ?)"),
     listRequests: db.prepare("select * from requests order by created_at desc, rowid desc"),
     getRequest: db.prepare("select * from requests where id = ?"),
@@ -145,7 +152,14 @@ function createApp(opts) {
 
   const failedLogins = new Map();
   const submitTimes = new Map();
+  const uploadTimes = new Map();
   const clientIp = req => (req.headers["x-forwarded-for"] || "").split(",").pop().trim() || req.socket.remoteAddress;
+  // Чистим старые записи лимитов, чтобы подделанные IP не раздували память
+  function pruneLimits(now) {
+    if (submitTimes.size > 5000) for (const [k, times] of submitTimes) if (!times.length || now - times[times.length - 1] > 60e3) submitTimes.delete(k);
+    if (uploadTimes.size > 5000) for (const [k, times] of uploadTimes) if (!times.length || now - times[times.length - 1] > cfg.uploadWindow) uploadTimes.delete(k);
+    if (failedLogins.size > 5000) for (const [k, f] of failedLogins) if (!f || f.until < now) failedLogins.delete(k);
+  }
 
   const tmpPath = id => path.join(tmpDir, id);
   const fileUrl = file => file ? cfg.publicUrl + "/files/" + file : null;
@@ -179,11 +193,20 @@ function createApp(opts) {
       if (typeof name !== "string" || !AUDIO.test(name)) fail(400, "Можно загружать только аудиофайлы");
       if (!Number.isSafeInteger(size) || size <= 0) fail(400, "Пустой файл");
       if (size > cfg.maxFile) fail(413, "Файл «" + name + "» больше " + Math.round(cfg.maxFile / MB) + " МБ");
+      const ip = clientIp(req), now = Date.now();
+      pruneLimits(now);
+      const times = (uploadTimes.get(ip) || []).filter(t => now - t < cfg.uploadWindow);
+      if (times.length >= cfg.maxUploadsPerIp) fail(429, "Слишком много загрузок подряд, попробуй чуть позже");
+      // Общий лимит незавершённых загрузок: один человек не сможет забить диск сервера
+      const pending = q.sumUploads.get();
+      if (pending.total + size > cfg.maxPendingBytes || pending.count >= cfg.maxPendingCount)
+        fail(507, "Сейчас слишком много загрузок на сервере, попробуй чуть позже");
       const st = fs.statfsSync(cfg.dataDir);
       if (st.bavail * st.bsize - size < cfg.minFree) fail(507, "На сервере закончилось место, напиши организатору");
       const id = crypto.randomUUID();
       fs.writeFileSync(tmpPath(id), "");
-      q.addUpload.run(id, str(name, 200), size, Date.now());
+      q.addUpload.run(id, str(name, 200), size, now);
+      times.push(now); uploadTimes.set(ip, times);
       return [201, {id}];
     },
     "GET /api/uploads/:id": async (req, id) => {
@@ -207,12 +230,17 @@ function createApp(opts) {
       const body = await readJson(req);
       const grade = body.grade === "5-7" || body.grade === "8-11" ? body.grade : null;
       if (!Array.isArray(body.songs) || !Array.isArray(body.banned) || body.songs.length > 100 || body.banned.length > 100) fail(400, "Неверные данные");
+      const seenUploads = new Set();
       const ready = body.songs.map(s => {
+        if (!s || typeof s !== "object" || Array.isArray(s)) fail(400, "Неверные данные");
         if (!s.upload) return null;
         const u = uploadOf(s.upload, 400);
+        if (seenUploads.has(u.id)) fail(400, "Один файл нельзя прикрепить дважды");
+        seenUploads.add(u.id);
         if (fs.statSync(tmpPath(u.id)).size !== u.size) fail(400, "Файл «" + u.name + "» ещё не загрузился");
         return u;
       });
+      for (const b of body.banned) if (!b || typeof b !== "object" || Array.isArray(b)) fail(400, "Неверные данные");
       const songs = body.songs.map((s, i) => {
         const u = ready[i];
         let file = null;
@@ -227,6 +255,7 @@ function createApp(opts) {
       const hasContent = songs.some(s => s.title || s.author || s.file) || str(body.note) || banned.some(b => b.title || b.author);
       if (!hasContent) fail(400, "Заявка пустая: добавь хотя бы одну песню или напиши пожелание.");
       const ip = clientIp(req), now = Date.now();
+      pruneLimits(now);
       const times = (submitTimes.get(ip) || []).filter(t => now - t < 60e3);
       if (times.length >= 30) fail(429, "Слишком много заявок подряд, подожди минуту");
       times.push(now); submitTimes.set(ip, times);
@@ -235,6 +264,7 @@ function createApp(opts) {
     },
     "POST /api/login": async req => {
       const ip = clientIp(req), now = Date.now();
+      pruneLimits(now);
       const f = failedLogins.get(ip);
       if (f && f.until > now && f.count >= 10) fail(429, "Слишком много попыток, подожди 15 минут");
       const {password} = await readJson(req);
@@ -256,7 +286,7 @@ function createApp(opts) {
       const name = str(b.name, 50);
       const password = String(b.password ?? "");
       if (!name) fail(400, "Укажи имя админа");
-      if (password.length < 4) fail(400, "Пароль слишком короткий: минимум 4 символа");
+      if (password.length < 8) fail(400, "Пароль слишком короткий: минимум 8 символов");
       if (password.length > 200) fail(400, "Слишком длинный пароль");
       const id = crypto.randomUUID();
       q.addAdmin.run(id, name, hashPassword(password), new Date().toISOString());
@@ -375,7 +405,7 @@ function createApp(opts) {
       return [200, {ok: true}];
     },
     "POST /api/requests/bulk-delete": async req => {
-      requireAdmin(req);
+      requirePrimary(req);
       const b = await readJson(req);
       const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(x => str(x, 60)))] : [];
       if (!ids.length) fail(400, "Не выбраны заявки");
@@ -406,6 +436,9 @@ function createApp(opts) {
 
   const server = http.createServer(async (req, res) => {
     try {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Referrer-Policy", "no-referrer");
+      res.setHeader("Cache-Control", "no-store");
       const origin = req.headers.origin;
       if (origin && corsOrigins.has(origin)) {
         res.setHeader("Access-Control-Allow-Origin", origin);

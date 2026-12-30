@@ -196,6 +196,7 @@ test("short admin passwords are refused", async t => {
   const s = await start(t);
   const auth = await login(s);
   assert.equal((await s.json("/api/admins", "POST", {name: "A", password: "123"}, auth)).status, 400);
+  assert.equal((await s.json("/api/admins", "POST", {name: "A", password: "1234567"}, auth)).status, 400);
   assert.equal((await s.json("/api/admins", "POST", {name: "", password: "long-enough"}, auth)).status, 400);
 });
 
@@ -471,6 +472,9 @@ test("bulk delete removes selected requests with files, chats and history", asyn
   const fileName = delRow.songs[0].url.split("/").pop();
 
   assert.equal((await s.call("/api/requests/bulk-delete", {method: "POST", body: JSON.stringify({ids: [del1]})})).status, 401);
+  await s.json("/api/admins", "POST", {name: "Петя", password: "petya-pass"}, primary);
+  const extra = await login(s, "petya-pass");
+  assert.equal((await s.json("/api/requests/bulk-delete", "POST", {ids: [del1]}, extra)).status, 403);
   assert.equal((await s.json("/api/requests/bulk-delete", "POST", {ids: []}, primary)).status, 400);
   const res = await s.json("/api/requests/bulk-delete", "POST", {ids: [del1, del2, "00000000-0000-0000-0000-000000000000", del1]}, primary);
   assert.equal(res.status, 200);
@@ -484,6 +488,28 @@ test("bulk delete removes selected requests with files, chats and history", asyn
   assert.equal((await s.call("/api/requests/" + del1 + "/history", {headers: primary})).status, 404);
   const files = fs.readdirSync(path.join(s.dataDir, "files"));
   assert.ok(!files.includes(fileName));
+});
+
+test("anonymous uploads are capped globally and per IP", async t => {
+  const s = await start(t, {maxPendingBytes: 10, maxPendingCount: 5, maxUploadsPerIp: 2});
+  assert.equal((await s.json("/api/uploads", "POST", {name: "a.mp3", size: 6})).status, 201);
+  assert.equal((await s.json("/api/uploads", "POST", {name: "b.mp3", size: 5})).status, 507);
+  assert.equal((await s.json("/api/uploads", "POST", {name: "c.mp3", size: 4})).status, 201);
+  // третья загрузка с того же IP упирается в лимит на IP
+  assert.equal((await s.json("/api/uploads", "POST", {name: "d.mp3", size: 1})).status, 429);
+});
+
+test("malformed JSON bodies are rejected with 400, not 500", async t => {
+  const s = await start(t);
+  const auth = await login(s);
+  const post = (p, headers = {}, body = "null") => s.call(p, {method: "POST", headers: {"Content-Type": "application/json", ...headers}, body});
+  assert.equal((await post("/api/submit")).status, 400);
+  assert.equal((await post("/api/admin/maintenance", auth)).status, 400);
+  assert.equal((await post("/api/uploads", {}, "[1,2]")).status, 400);
+  await submit(s, {note: "x"});
+  const [row] = await (await s.call("/api/requests", {headers: auth})).json();
+  const patch = await s.call("/api/requests/" + row.id, {method: "PATCH", headers: {"Content-Type": "application/json", ...auth}, body: "null"});
+  assert.equal(patch.status, 400);
 });
 
 test("cleanup drops abandoned uploads but keeps fresh ones", async t => {
