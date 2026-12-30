@@ -7,10 +7,7 @@
 :root{--bg:#0a1220;--card:#122238;--card2:#173049;--line:#274660;--txt:#f2f6fb;--dim:#9fb2c7;--acc:#ffd166;--hot:#ff6b6b;--teal:#4fd1c5;--ok:#4ade80;--shadow:0 18px 46px rgba(0,0,0,.4)}
 *{box-sizing:border-box}
 html{color-scheme:dark}
-body{margin:0;min-height:100vh;color:var(--txt);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:28px 16px 64px;
-  background-color:#0a1220;
-  background-image:radial-gradient(900px 520px at 105% -8%,rgba(255,107,107,.16),transparent 62%),radial-gradient(780px 520px at -12% 6%,rgba(79,209,197,.15),transparent 60%),linear-gradient(180deg,#0a1220 0%,#0b1526 55%,#08101c 100%);
-  background-repeat:no-repeat}
+body{margin:0;min-height:100vh;color:var(--txt);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:28px 16px 64px;background-color:#0a1220}
 ::selection{background:var(--hot);color:#fff}
 main{max-width:980px;margin:0 auto}
 h1{margin:0 0 16px;font-size:clamp(1.5rem,4vw,1.9rem);letter-spacing:-.01em}
@@ -19,21 +16,43 @@ input::placeholder{color:#6f849b}
 button{font:inherit;cursor:pointer;color:var(--txt)}
 button:focus-visible,input:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px rgba(255,209,102,.18)}
 .login{max-width:340px}
-.login button{background:linear-gradient(135deg,var(--hot),#ff9f43);border:0;border-radius:11px;padding:10px 18px;font-weight:700;color:#1c1207;box-shadow:0 10px 24px rgba(255,107,107,.24)}
+.login button{background:var(--acc);border:0;border-radius:11px;padding:10px 18px;font-weight:700;color:#1c1207}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;align-items:center}
 .bar button{background:var(--card);border:1.5px solid var(--line);border-radius:999px;padding:7px 15px;color:var(--txt);transition:border-color .15s,color .15s,background .15s}
 .bar button:hover{border-color:#3a6388}
 .bar button.on{border-color:var(--acc);color:var(--acc);background:rgba(255,209,102,.08)}
 #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
-.card{background:linear-gradient(180deg,var(--card),#0f1e31);border:1px solid rgba(39,70,96,.8);border-radius:16px;padding:16px;border-left:5px solid var(--line);cursor:pointer;text-align:left;color:var(--txt);box-shadow:0 8px 24px rgba(0,0,0,.18);transition:transform .12s,border-color .15s}
+.card{background:var(--card);border:1px solid rgba(39,70,96,.8);border-radius:16px;padding:16px;border-left:5px solid var(--line);cursor:pointer;text-align:left;color:var(--txt);box-shadow:0 8px 24px rgba(0,0,0,.18);transition:transform .12s,border-color .15s}
 .card:hover{transform:translateY(-2px);border-color:#33608a}
-.card[data-s=ok]{border-left-color:var(--ok)}.card[data-s=no]{border-left-color:var(--hot)}.card[data-s=maybe]{border-left-color:var(--acc)}
+.card[data-s=ok]{border-left-color:var(--ok)}.card[data-s=no]{border-left-color:var(--hot)}.card[data-s=maybe]{border-left-color:var(--acc)}.card[data-s=mixed]{border-left-color:var(--teal)}
+.card.sel{border-color:var(--acc);box-shadow:0 0 0 2px rgba(255,209,102,.22)}
 .card .d{color:var(--dim);font-size:.82rem}
 .card .p{margin:6px 0 0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
-.mark{float:right;font-size:1.25rem}
+.mark{float:right;font-size:1.25rem;font-weight:700;line-height:1.1}
+.mark.ok{color:var(--ok)}.mark.no{color:var(--hot)}.mark.maybe{color:var(--acc)}.mark.mixed{color:var(--teal)}
+.selbox{float:right;width:22px;height:22px;margin-left:8px;border:1.5px solid var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:.85rem;font-weight:700;color:var(--acc)}
+.card.sel .selbox{background:rgba(255,209,102,.14);border-color:var(--acc)}
+.divider{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin:4px 0;color:var(--dim);font-size:.82rem;min-width:0}
+.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--line)}
+.divider .dv-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%;color:var(--txt);font-weight:600}
+.divider .dv-x{background:none;border:0;color:var(--dim);font-size:1.05rem;line-height:1;padding:2px 5px;border-radius:6px;cursor:pointer}
+.divider .dv-x:hover{color:var(--hot);background:rgba(255,107,107,.1)}
+.card .song-head{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.song-marks{display:inline-flex;gap:4px;flex:0 0 auto}
+.song-marks button{width:30px;height:30px;border-radius:8px;border:1.5px solid var(--line);background:#0b1726;padding:0;font-size:.95rem;font-weight:700;color:var(--dim);line-height:1}
+.song-marks button:hover{border-color:#3a6388;color:var(--txt)}
+.song-marks button.on[data-k=ok]{border-color:var(--ok);color:var(--ok);background:rgba(74,222,128,.12)}
+.song-marks button.on[data-k=no]{border-color:var(--hot);color:var(--hot);background:rgba(255,107,107,.12)}
+.song-marks button.on[data-k=maybe]{border-color:var(--acc);color:var(--acc);background:rgba(255,209,102,.12)}
+.mixed-note{color:var(--teal);font-size:.85rem;margin-top:8px}
+.divider-add{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.divider-add input{flex:1;min-width:180px;margin:0}
+.bar button:disabled{opacity:.45;cursor:default}
+.bar button.danger{border-color:rgba(255,107,107,.6);color:var(--hot)}
+.bar button.primary{border-color:rgba(255,209,102,.55);color:var(--acc)}
 #modal{position:fixed;inset:0;background:rgba(2,7,14,.72);backdrop-filter:blur(4px);display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:20px;z-index:80}
 #modal.show{display:flex}
-.sheet{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:18px;padding:22px;max-width:640px;width:100%;box-shadow:var(--shadow)}
+.sheet{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;max-width:640px;width:100%;box-shadow:var(--shadow)}
 .sheet h2{margin:0 0 4px}
 .note{background:#0b1726;border:1px solid var(--line);border-radius:12px;padding:11px 13px;white-space:pre-wrap;margin:12px 0}
 .s{border-top:1px solid var(--line);padding:11px 0}
@@ -54,7 +73,9 @@ button:focus-visible,input:focus{outline:none;border-color:var(--acc);box-shadow
 .adm .rm:hover{color:var(--hot)}
 .addform{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:16px}
 .addform input{margin:0}
-.addform button{background:linear-gradient(135deg,var(--hot),#ff9f43);border:0;border-radius:11px;padding:10px 16px;font-weight:700;color:#1c1207;white-space:nowrap}
+.addform button{background:var(--acc);border:0;border-radius:11px;padding:10px 16px;font-weight:700;color:#1c1207;white-space:nowrap}
+.btn2{background:var(--card2);border:1.5px solid var(--line);border-radius:10px;padding:9px 14px;font-weight:600;white-space:nowrap}
+.btn2:hover{border-color:var(--acc);color:var(--acc)}
 .msg{font-size:.85rem;color:var(--dim);margin-top:8px}
 .who{margin-left:auto;color:var(--dim);font-size:.85rem;padding:7px 0}
 .chatbox{margin-top:18px;border:1px solid var(--line);border-radius:12px;padding:12px;background:#0b1726}
@@ -141,13 +162,14 @@ a:hover{border-bottom-color:var(--acc)}
 // Если страница открыта прямо с VPS (IP:8090), API на том же адресе.
 const API_URL = /^(www\.)?school5\.fun$/.test(location.hostname) ? "https://api.school5.fun" : "";
 
-let token = sessionStorage.getItem("tk"), rows = [], filter = "all", maint = false;
+let token = sessionStorage.getItem("tk"), rows = [], dividers = [], filter = "all", maint = false;
 let adminId = sessionStorage.getItem("aid"), adminName = sessionStorage.getItem("anm"), pollTimer = null;
 let isPrimary = sessionStorage.getItem("ap") === "1" || adminId === "primary";
 let chatMsgs = [], chatReadAt = "", chatPollTimer = null, chatOpen = false;
-const MARK = {ok:"✅", no:"❌", maybe:"❓"};
-const STATUS_TEXT = {ok:"✅ поставлю", no:"❌ не ставить", maybe:"❓ под вопросом"};
-const FILTERS = [["all","Все"],["new","Не смотрел"],["ok","✅"],["no","❌"],["maybe","❓"]];
+let selecting = false, selected = new Set();
+const MARK = {ok:"✓", no:"✗", maybe:"?", mixed:"±"};
+const STATUS_TEXT = {ok:"✓ поставлю", no:"✗ не ставить", maybe:"? под вопросом", mixed:"± по-разному"};
+const FILTERS = [["all","Все"],["new","Не смотрел"],["ok","✓"],["no","✗"],["maybe","?"],["mixed","±"]];
 const match = (r,k) => k==="all" || (k==="new" ? !r.status : r.status===k);
 const H = () => ({Authorization:"Bearer "+token, "Content-Type":"application/json"});
 const $ = id => document.getElementById(id);
@@ -169,7 +191,7 @@ $("login").onsubmit = async ev => {
 
 function stopPoll(){ if(pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
 function stopChatPoll(){ if(chatPollTimer){ clearInterval(chatPollTimer); chatPollTimer = null; } }
-function logout(){ stopPoll(); stopChatPoll(); closeChat(); chatMsgs = []; sessionStorage.removeItem("tk"); sessionStorage.removeItem("aid"); sessionStorage.removeItem("anm"); sessionStorage.removeItem("ap"); token = adminId = adminName = null; isPrimary = false; close(); updateChatBadge(); $("app").hidden = true; $("login").hidden = false; }
+function logout(){ stopPoll(); stopChatPoll(); closeChat(); chatMsgs = []; selecting = false; selected.clear(); dividers = []; sessionStorage.removeItem("tk"); sessionStorage.removeItem("aid"); sessionStorage.removeItem("anm"); sessionStorage.removeItem("ap"); token = adminId = adminName = null; isPrimary = false; close(); updateChatBadge(); $("app").hidden = true; $("login").hidden = false; }
 
 async function getJSON(url){
   const r = await fetch(API_URL + url, {headers:H()});
@@ -202,6 +224,17 @@ function paintMsgs(box, list, emptyText){
   if(stick) box.scrollTop = box.scrollHeight;
 }
 function histText(h){
+  if(h.action === "song"){
+    const pick = v => { try { return JSON.parse(v); } catch(e) { return null; } };
+    const was = pick(h.old_value), now = pick(h.new_value);
+    const song = (now && now.song) || (was && was.song);
+    const name = song ? " «" + song + "»" : "";
+    const wasText = was && was.status ? MARK[was.status] : null;
+    const nowStatus = now && now.status;
+    if(!nowStatus) return "снял(а) отметку песни" + name + (wasText ? " (было " + wasText + ")" : "");
+    if(wasText) return "сменил(а) отметку песни" + name + ": " + wasText + " → " + MARK[nowStatus];
+    return "отметил(а) песню" + name + ": " + MARK[nowStatus];
+  }
   if(h.action !== "status") return "изменил(а) заявку";
   const was = MARK[h.old_value] || "без отметки", now = MARK[h.new_value];
   if(h.new_value && h.old_value) return "сменил(а) отметку: " + was + " → " + now;
@@ -247,10 +280,16 @@ async function pollChat(){
 }
 async function load(){
   try {
-    const r = await fetch(API_URL + "/api/requests", {headers:H()});
-    if(r.status === 401){ logout(); return; }
-    if(!r.ok) throw new Error("Ошибка загрузки");
-    rows = await r.json();
+    const [rr, dr] = await Promise.all([
+      fetch(API_URL + "/api/requests", {headers:H()}),
+      fetch(API_URL + "/api/dividers", {headers:H()})
+    ]);
+    if(rr.status === 401 || dr.status === 401){ logout(); return; }
+    if(!rr.ok || !dr.ok) throw new Error("Ошибка загрузки");
+    rows = await rr.json();
+    dividers = await dr.json();
+    const ids = new Set(rows.map(r => r.id));
+    selected = new Set([...selected].filter(id => ids.has(id)));
     draw();
   } catch(e) {
     alert("Не удалось загрузить заявки. " + e.message);
@@ -278,32 +317,136 @@ async function toggleMaint(){
   } catch(e) { alert("Не удалось переключить тех.работы. " + e.message); }
 }
 
+function visibleRows(){ return rows.filter(r => match(r,filter)); }
+function toggleSelect(id){ selected.has(id) ? selected.delete(id) : selected.add(id); draw(); }
+function selectAllVisible(){
+  const vis = visibleRows();
+  if(vis.every(r => selected.has(r.id))) vis.forEach(r => selected.delete(r.id));
+  else vis.forEach(r => selected.add(r.id));
+  draw();
+}
+async function bulkDelete(){
+  const ids = [...selected]; if(!ids.length) return;
+  if(!confirm("Удалить выбранные заявки (" + ids.length + ")? Файлы, чаты и история тоже удалятся.")) return;
+  try {
+    const res = await fetch(API_URL + "/api/requests/bulk-delete", {method:"POST", headers:H(), body:JSON.stringify({ids})});
+    if(res.status === 401){ logout(); return; }
+    const j = await res.json().catch(() => ({}));
+    if(!res.ok) throw new Error(j.error || "Не удалось удалить");
+    const gone = new Set(j.ids || ids);
+    rows = rows.filter(r => !gone.has(r.id));
+    selected.clear(); selecting = false; draw();
+  } catch(e) { alert("Не удалось удалить заявки. " + e.message); }
+}
+async function removeDivider(d){
+  if(!isPrimary) return;
+  if(!confirm("Удалить разделитель" + (d.label ? " «" + d.label + "»" : "") + "?")) return;
+  try {
+    const res = await fetch(API_URL + "/api/dividers/" + d.id, {method:"DELETE", headers:H()});
+    if(res.status === 401){ logout(); return; }
+    if(res.ok){ dividers = dividers.filter(x => x.id !== d.id); draw(); }
+    else alert((await res.json().catch(() => ({}))).error || "Не удалось удалить разделитель");
+  } catch(e) { alert("Не удалось удалить разделитель. " + e.message); }
+}
+function openTopDivider(){
+  if(!isPrimary) return;
+  stopPoll();
+  const s = $("sheet"); s.innerHTML = "";
+  const x = el("button", {className:"x", textContent:"×"}); x.onclick = close;
+  const inp = el("input", {placeholder:"Название (например, «Дискотека 20 декабря»)", maxLength:80});
+  const btn = el("button", {type:"submit", className:"btn2", textContent:"Поставить разделитель"});
+  const err = el("div", {className:"msg"});
+  const form = el("form", {className:"divider-add"}); form.append(inp, btn);
+  s.append(x, el("h2", {textContent:"Разделитель"}),
+    el("p", {className:"empty", textContent:"Разделитель появится над всеми текущими заявками. Всё, что придёт позже, будет выше него."}),
+    form, err);
+  form.onsubmit = async ev => {
+    ev.preventDefault(); err.textContent = "";
+    try {
+      const res = await fetch(API_URL + "/api/dividers", {method:"POST", headers:H(), body:JSON.stringify({label: inp.value})});
+      if(res.status === 401){ close(); logout(); return; }
+      const j = await res.json().catch(() => ({}));
+      if(!res.ok) throw new Error(j.error || "Не получилось");
+      close(); await load();
+    } catch(e) { err.textContent = e.message; }
+  };
+  $("modal").classList.add("show");
+  inp.focus();
+}
+
 function draw(){
   const bar = $("bar"); bar.innerHTML = "";
-  FILTERS.forEach(([k,t]) => {
-    const n = rows.filter(r => match(r,k)).length;
-    const b = el("button", {textContent: t+" "+n, className: filter===k ? "on" : ""}); b.onclick = () => { filter = k; draw(); }; bar.append(b);
-  });
-  bar.append(el("button", {textContent:"Обновить", onclick:load}));
-  if(isPrimary){
-    bar.append(el("button", {textContent:"Админы", onclick:openAdmins}));
-    const mb = el("button", {textContent: maint ? "Тех.работы: вкл" : "Тех.работы: выкл", className: maint ? "on" : "", onclick:toggleMaint});
-    if(maint) mb.title = "Сайт показывает заглушку, форма заказа закрыта";
-    bar.append(mb);
+  if(selecting){
+    const n = selected.size;
+    const db = el("button", {textContent:"Удалить выбранные" + (n ? " (" + n + ")" : ""), className:"danger", disabled: !n});
+    db.onclick = bulkDelete;
+    const vis = visibleRows();
+    const allSel = vis.length > 0 && vis.every(r => selected.has(r.id));
+    const ab = el("button", {textContent: allSel ? "Снять все" : "Выбрать все", disabled: !vis.length});
+    ab.onclick = selectAllVisible;
+    bar.append(db, ab, el("button", {textContent:"Отмена", onclick: () => { selecting = false; selected.clear(); draw(); }}));
+  } else {
+    FILTERS.forEach(([k,t]) => {
+      const n = rows.filter(r => match(r,k)).length;
+      const b = el("button", {textContent: t+" "+n, className: filter===k ? "on" : ""}); b.onclick = () => { filter = k; draw(); }; bar.append(b);
+    });
+    bar.append(el("button", {textContent:"Обновить", onclick:load}));
+    if(rows.length) bar.append(el("button", {textContent:"Выбрать", onclick:() => { selecting = true; selected.clear(); draw(); }}));
+    if(isPrimary){
+      bar.append(el("button", {textContent:"Разделитель", className:"primary", onclick:openTopDivider}));
+      bar.append(el("button", {textContent:"Админы", onclick:openAdmins}));
+      const mb = el("button", {textContent: maint ? "Тех.работы: вкл" : "Тех.работы: выкл", className: maint ? "on" : "", onclick:toggleMaint});
+      if(maint) mb.title = "Сайт показывает заглушку, форма заказа закрыта";
+      bar.append(mb);
+    }
   }
   bar.append(el("span", {className:"who", textContent:"Вы: " + (adminName || "админ") + (isPrimary ? " (основной)" : "")}));
   bar.append(el("button", {textContent:"Выйти", title:"Выйти из админки", onclick:logout}));
   const list = $("list"); list.innerHTML = "";
-  const shown = rows.filter(r => match(r,filter));
-  if(!shown.length){ list.append(el("p", {className:"empty", textContent:"Здесь пока пусто."})); return; }
-  shown.forEach(r => {
-    const c = el("button", {className:"card"}); c.dataset.s = r.status || "";
+
+  // Лента: заявки по убыванию даты, разделитель — после своей заявки (или на своём месте по времени).
+  const anchored = {}, tops = [];
+  const rowById = new Map(rows.map(r => [r.id, r]));
+  dividers.forEach(d => {
+    if(d.anchor_id && rowById.has(d.anchor_id)) (anchored[d.anchor_id] = anchored[d.anchor_id] || []).push(d);
+    else tops.push(d);
+  });
+  tops.sort((a,b) => String(b.anchor_created_at || "").localeCompare(String(a.anchor_created_at || "")));
+  const items = []; let ti = 0;
+  rows.forEach(r => {
+    while(ti < tops.length && String(tops[ti].anchor_created_at || "") >= String(r.created_at || "")) items.push({div: tops[ti++]});
+    items.push({req: r});
+    (anchored[r.id] || []).forEach(d => items.push({div: d}));
+  });
+  while(ti < tops.length) items.push({div: tops[ti++]});
+
+  let shownCount = 0;
+  items.forEach(it => {
+    if(it.div){
+      const d = it.div;
+      const dv = el("div", {className:"divider"});
+      dv.append(el("span", {className:"dv-label", textContent: d.label || "Разделитель"}));
+      if(isPrimary && !selecting){
+        const dx = el("button", {className:"dv-x", type:"button", textContent:"×", title:"Удалить разделитель"});
+        dx.onclick = () => removeDivider(d);
+        dv.append(dx);
+      }
+      list.append(dv);
+      return;
+    }
+    const r = it.req;
+    if(!match(r, filter)) return;
+    shownCount++;
+    const c = el("button", {className:"card" + (selecting && selected.has(r.id) ? " sel" : "")}); c.dataset.s = r.status || "";
     const first = (r.songs||[])[0];
-    c.append(el("span", {className:"mark", textContent: MARK[r.status] || ""}),
+    if(selecting) c.append(el("span", {className:"selbox", textContent: selected.has(r.id) ? "✓" : ""}));
+    c.append(el("span", {className:"mark " + (r.status || ""), textContent: MARK[r.status] || ""}),
       el("div", {className:"d", textContent: new Date(r.created_at).toLocaleString("ru-RU")+" · песен: "+(r.songs||[]).length+((r.banned||[]).length ? " · не ставить: "+r.banned.length : "")}),
       el("div", {className:"p", textContent: r.note || (first ? [first.title, first.author].filter(Boolean).join(" — ") : "(без текста)")}));
-    c.onclick = () => open(r); list.append(c);
+    c.onclick = selecting ? () => toggleSelect(r.id) : () => open(r);
+    list.append(c);
   });
+  if(!shownCount) list.append(el("p", {className:"empty", textContent: items.some(it => it.div) ? "По этому фильтру заявок нет." : "Здесь пока пусто."}));
 }
 
 function paintChat(){
@@ -389,9 +532,25 @@ function open(r){
   s.append(x, el("h2", {textContent:"Заявка"}), el("div", {className:"d", textContent:new Date(r.created_at).toLocaleString("ru-RU")}));
   if(r.note) s.append(el("div", {className:"note", textContent:r.note}));
   
-  (r.songs||[]).forEach(g => {
-    const d = el("div", {className:"s"}, el("b", {textContent:[g.title, g.author].filter(Boolean).join(" — ") || "(без названия)"}));
-    if(g.when) d.append(el("span", {textContent:" · "+g.when, style:"color:var(--acc);font-weight:600"}));
+  const multi = (r.songs||[]).length > 1;
+  (r.songs||[]).forEach((g, idx) => {
+    const d = el("div", {className:"s"});
+    const head = el("div", {className:"song-head"});
+    const title = el("div", {});
+    title.append(el("b", {textContent:[g.title, g.author].filter(Boolean).join(" — ") || "(без названия)"}));
+    if(g.when) title.append(el("span", {textContent:" · "+g.when, style:"color:var(--acc);font-weight:600"}));
+    head.append(title);
+    if(multi){
+      const marks = el("span", {className:"song-marks"});
+      ["ok","no","maybe"].forEach(k => {
+        const mb = el("button", {type:"button", textContent:MARK[k], className:g.status===k ? "on" : "", title:STATUS_TEXT[k]});
+        mb.dataset.k = k;
+        mb.onclick = async () => { const j = await patch(r, {songIndex:idx, status: g.status===k ? null : k}); if(j) open(r); };
+        marks.append(mb);
+      });
+      head.append(marks);
+    }
+    d.append(head);
     if(g.url){
         d.append(el("audio", {controls:true, preload:"none", src:g.url}),
         el("a", {href:g.url, target:"_blank", textContent:"  Скачать "+(g.filename||"файл"), style:"font-size:.85rem"}));
@@ -405,11 +564,30 @@ function open(r){
   }
   
   const st = el("div", {className:"st"});
-  Object.entries(MARK).forEach(([k,m]) => {
-    const b = el("button", {textContent:m, className: r.status===k ? "on" : ""});
+  ["ok","no","maybe"].forEach(k => {
+    const b = el("button", {textContent:MARK[k], className: r.status===k ? "on" : ""});
     b.onclick = async () => { const v = r.status===k ? null : k; if(await patch(r, {status:v})) open(r); };
     st.append(b);
   });
+  if(r.status === "mixed") s.append(el("div", {className:"mixed-note", textContent:"± У песен разные отметки — смотри отметки рядом с каждой песней."}));
+
+  if(isPrimary){
+    const dinp = el("input", {placeholder:"Название разделителя (необязательно)", maxLength:80});
+    const dbtn = el("button", {type:"button", className:"btn2", textContent:"Разделитель после этой заявки"});
+    const derr = el("div", {className:"msg"});
+    const dform = el("div", {className:"divider-add"}); dform.append(dinp, dbtn);
+    dbtn.onclick = async () => {
+      derr.textContent = "";
+      try {
+        const res = await fetch(API_URL + "/api/dividers", {method:"POST", headers:H(), body:JSON.stringify({label:dinp.value, anchor_id:r.id})});
+        if(res.status === 401){ close(); logout(); return; }
+        const j = await res.json().catch(() => ({}));
+        if(!res.ok) throw new Error(j.error || "Не получилось");
+        close(); await load();
+      } catch(e) { derr.textContent = e.message; }
+    };
+    s.append(dform, derr);
+  }
 
   const msgs = el("div", {className:"msgs"});
   const {form, input, btn} = chatForm("Сообщение по этой заявке…");
@@ -464,7 +642,12 @@ function open(r){
 async function patch(r, body){
   const res = await fetch(API_URL + "/api/requests/" + r.id, {method:"PATCH", headers:H(), body:JSON.stringify(body)});
   if(res.status === 401){ close(); logout(); return false; }
-  if(res.ok) Object.assign(r, body); draw(); return true;
+  const j = await res.json().catch(() => ({}));
+  if(!res.ok){ alert(j.error || "Не удалось сохранить отметку"); return false; }
+  if(j.status !== undefined) r.status = j.status;
+  if(Array.isArray(j.songs)) r.songs = j.songs;
+  draw();
+  return j;
 }
 function close(){ stopPoll(); chatOpen = false; $("modal").classList.remove("show"); }
 $("modal").onclick = e => { if(e.target.id==="modal") close(); };

@@ -59,6 +59,8 @@ function openDb(dataDir) {
     create table if not exists messages (id text primary key, request_id text, admin_id text not null,
       admin_name text not null, text text not null, created_at text not null);
     create table if not exists settings (key text primary key, value text not null);
+    create table if not exists dividers (id text primary key, label text not null, anchor_id text,
+      anchor_created_at text not null, created_at text not null);
     create index if not exists idx_history_request on request_history (request_id, created_at);
     create index if not exists idx_messages_request on messages (request_id, created_at);`);
   return db;
@@ -92,7 +94,11 @@ function createApp(opts) {
     listRequests: db.prepare("select * from requests order by created_at desc, rowid desc"),
     getRequest: db.prepare("select * from requests where id = ?"),
     setStatus: db.prepare("update requests set status = ? where id = ?"),
+    setSongs: db.prepare("update requests set songs = ? where id = ?"),
     dropRequest: db.prepare("delete from requests where id = ?"),
+    listDividers: db.prepare("select * from dividers order by created_at, rowid"),
+    addDivider: db.prepare("insert into dividers (id, label, anchor_id, anchor_created_at, created_at) values (?, ?, ?, ?, ?)"),
+    dropDivider: db.prepare("delete from dividers where id = ?"),
     listAdmins: db.prepare("select id, name, pass, primary_admin from admins order by primary_admin desc, created_at"),
     getAdmin: db.prepare("select * from admins where id = ?"),
     addAdmin: db.prepare("insert into admins (id, name, pass, created_at, primary_admin) values (?, ?, ?, ?, 0)"),
@@ -265,8 +271,33 @@ function createApp(opts) {
     "GET /api/requests": async req => {
       requireAdmin(req);
       return [200, q.listRequests.all().map(r => ({...r,
-        songs: JSON.parse(r.songs).map(({file, ...s}) => ({...s, url: fileUrl(file)})),
+        songs: publicSongs(JSON.parse(r.songs)),
         banned: JSON.parse(r.banned)}))];
+    },
+    "GET /api/dividers": async req => {
+      requireAdmin(req);
+      return [200, q.listDividers.all()];
+    },
+    "POST /api/dividers": async req => {
+      requirePrimary(req);
+      const b = await readJson(req);
+      const label = str(b.label, 80);
+      let anchorId = null, anchorCreated;
+      if (b.anchor_id != null && b.anchor_id !== "") {
+        const anchor = q.getRequest.get(str(b.anchor_id, 60)) || fail(404, "Заявка не найдена");
+        anchorId = anchor.id; anchorCreated = anchor.created_at;
+      } else {
+        // Разделитель в начале списка: всё, что придёт после, окажется выше него
+        anchorCreated = new Date().toISOString();
+      }
+      const d = {id: crypto.randomUUID(), label, anchor_id: anchorId, anchor_created_at: anchorCreated, created_at: new Date().toISOString()};
+      q.addDivider.run(d.id, d.label, d.anchor_id, d.anchor_created_at, d.created_at);
+      return [201, d];
+    },
+    "DELETE /api/dividers/:id": async (req, id) => {
+      requirePrimary(req);
+      if (!q.dropDivider.run(id).changes) fail(404, "Разделитель не найден");
+      return [200, {ok: true}];
     },
     "GET /api/requests/:id/history": async (req, id) => {
       requireAdmin(req);
@@ -301,25 +332,74 @@ function createApp(opts) {
     },
     "PATCH /api/requests/:id": async (req, id) => {
       const admin = requireAdmin(req);
-      const {status} = await readJson(req);
-      if (!STATUSES.includes(status)) fail(400, "Неверный статус");
+      const body = await readJson(req);
       const r = q.getRequest.get(id) || fail(404, "Заявка не найдена");
+      const songs = JSON.parse(r.songs);
+      const now = new Date().toISOString();
+      // Отметка отдельной песни (для заявок с несколькими песнями)
+      if (body.songIndex !== undefined) {
+        const i = body.songIndex;
+        if (!Number.isInteger(i) || i < 0 || i >= songs.length) fail(400, "Неверный номер песни");
+        const status = body.status ?? null;
+        if (!STATUSES.includes(status)) fail(400, "Неверный статус");
+        const oldSong = songs[i].status ?? null;
+        if (oldSong === status) return [200, {ok: true, status: r.status}];
+        songs[i].status = status;
+        q.setSongs.run(JSON.stringify(songs), id);
+        q.addHistory.run(crypto.randomUUID(), id, admin.id, admin.name, "song", oldSong,
+          JSON.stringify({index: i, song: songs[i].title || null, status}), now);
+        // Общий статус заявки собирается из песен: одинаковые -> он, разные -> mixed (±)
+        const marked = songs.map(s => s.status).filter(Boolean);
+        const next = marked.length === 0 ? null : (new Set(marked).size > 1 ? "mixed" : marked[0]);
+        if (next !== r.status) {
+          q.setStatus.run(next, id);
+          q.addHistory.run(crypto.randomUUID(), id, admin.id, admin.name, "status", r.status, next, now);
+        }
+        return [200, {ok: true, status: next, songs: publicSongs(songs)}];
+      }
+      const {status} = body;
+      if (!STATUSES.includes(status)) fail(400, "Неверный статус");
       if (r.status !== status) {
         q.setStatus.run(status, id);
-        q.addHistory.run(crypto.randomUUID(), id, admin.id, admin.name, "status", r.status, status, new Date().toISOString());
+        q.addHistory.run(crypto.randomUUID(), id, admin.id, admin.name, "status", r.status, status, now);
       }
-      return [200, {ok: true}];
+      // Общая отметка заявки проставляет тот же статус всем её песням
+      for (const s of songs) s.status = status;
+      q.setSongs.run(JSON.stringify(songs), id);
+      return [200, {ok: true, status, songs: publicSongs(songs)}];
     },
     "DELETE /api/requests/:id": async (req, id) => {
       requireAdmin(req);
       const r = q.getRequest.get(id) || fail(404, "Заявка не найдена");
-      for (const s of JSON.parse(r.songs)) if (s.file) fs.rmSync(path.join(filesDir, s.file), {force: true});
-      q.dropMessages.run(id);
-      q.dropHistory.run(id);
-      q.dropRequest.run(id);
+      removeRequest(r);
       return [200, {ok: true}];
     },
+    "POST /api/requests/bulk-delete": async req => {
+      requireAdmin(req);
+      const b = await readJson(req);
+      const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(x => str(x, 60)))] : [];
+      if (!ids.length) fail(400, "Не выбраны заявки");
+      if (ids.length > 500) fail(400, "Слишком много заявок за раз");
+      const deleted = [];
+      for (const id of ids) {
+        const r = q.getRequest.get(id);
+        if (!r) continue;
+        removeRequest(r);
+        deleted.push(id);
+      }
+      return [200, {ok: true, deleted: deleted.length, ids: deleted}];
+    },
   };
+
+  function publicSongs(songs) {
+    return songs.map(({file, ...s}) => ({...s, status: s.status ?? null, url: fileUrl(file)}));
+  }
+  function removeRequest(r) {
+    for (const s of JSON.parse(r.songs)) if (s.file) fs.rmSync(path.join(filesDir, s.file), {force: true});
+    q.dropMessages.run(r.id);
+    q.dropHistory.run(r.id);
+    q.dropRequest.run(r.id);
+  }
 
   // CORS: статика живёт на GitHub Pages (www.school5.fun), API — на api.school5.fun
   const corsOrigins = new Set(cfg.corsOrigins || ["https://www.school5.fun", "https://school5.fun"]);
@@ -338,13 +418,15 @@ function createApp(opts) {
       const {pathname} = new URL(req.url, "http://x");
       const sub = pathname.match(/^\/api\/requests\/([0-9a-f-]{36})\/(chat|history)$/);
       const m = pathname.match(/^(\/api\/(?:uploads|requests))\/([0-9a-f-]{36})$/);
+      const dv = pathname.match(/^\/api\/dividers\/([0-9a-f-]{36})$/);
       const a = pathname.match(/^\/api\/admins\/([A-Za-z0-9-]{1,40})$/);
       const route = sub ? routes[req.method + " /api/requests/:id/" + sub[2]]
         : m ? routes[req.method + " " + m[1] + "/:id"]
+        : dv ? routes[req.method + " /api/dividers/:id"]
         : a ? routes[req.method + " /api/admins/:id"]
         : routes[req.method + " " + pathname];
       if (!route) fail(404, "Не найдено");
-      const [status, data] = await route(req, sub ? sub[1] : m ? m[2] : a ? a[1] : undefined);
+      const [status, data] = await route(req, sub ? sub[1] : dv ? dv[1] : m ? m[2] : a ? a[1] : undefined);
       send(res, status, data);
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e);

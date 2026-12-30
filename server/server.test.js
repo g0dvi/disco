@@ -360,6 +360,132 @@ test("admin can switch manual maintenance mode on and off", async t => {
   assert.equal((await submit(s, {note: "привет"})).status, 200);
 });
 
+test("primary admin places and removes request dividers", async t => {
+  const s = await start(t);
+  await submit(s, {note: "old-1"});
+  await submit(s, {note: "old-2"});
+  const primary = await login(s);
+  await s.json("/api/admins", "POST", {name: "Петя", password: "petya-pass"}, primary);
+  const petya = await login(s, "petya-pass");
+
+  assert.equal((await s.call("/api/dividers")).status, 401);
+  assert.equal((await s.call("/api/dividers", {headers: petya})).status, 200);
+  assert.equal((await s.json("/api/dividers", "POST", {label: "x"}, petya)).status, 403);
+
+  const rows = await (await s.call("/api/requests", {headers: primary})).json();
+  const older = rows.find(r => r.note === "old-1");
+  const newer = rows.find(r => r.note === "old-2");
+
+  const created = await s.json("/api/dividers", "POST", {anchor_id: older.id, label: "Между"}, primary);
+  assert.equal(created.status, 201);
+  const d = await created.json();
+  assert.equal(d.anchor_id, older.id);
+  assert.equal(d.anchor_created_at, older.created_at);
+  assert.equal(d.label, "Между");
+
+  const top = await s.json("/api/dividers", "POST", {label: ""}, primary);
+  assert.equal(top.status, 201);
+  const td = await top.json();
+  assert.equal(td.anchor_id, null);
+  assert.ok(td.anchor_created_at > newer.created_at);
+
+  const list = await (await s.call("/api/dividers", {headers: petya})).json();
+  assert.equal(list.length, 2);
+
+  assert.equal((await s.call("/api/dividers/" + d.id, {method: "DELETE", headers: petya})).status, 403);
+  assert.equal((await s.call("/api/dividers/" + d.id, {method: "DELETE", headers: primary})).status, 200);
+  assert.equal((await s.call("/api/dividers/" + d.id, {method: "DELETE", headers: primary})).status, 404);
+  assert.equal((await (await s.call("/api/dividers", {headers: primary})).json()).length, 1);
+  assert.equal((await s.json("/api/dividers", "POST", {anchor_id: "00000000-0000-0000-0000-000000000000"}, primary)).status, 404);
+});
+
+test("song statuses combine into request status, mixed becomes mixed", async t => {
+  const s = await start(t);
+  await submit(s, {songs: [{title: "A"}, {title: "B"}]});
+  const primary = await login(s);
+  const [row] = await (await s.call("/api/requests", {headers: primary})).json();
+  const url = "/api/requests/" + row.id;
+  const current = async () => (await (await s.call("/api/requests", {headers: primary})).json())[0];
+  assert.equal(row.songs[0].status, null);
+
+  assert.equal((await s.json(url, "PATCH", {songIndex: 0, status: "ok"}, primary)).status, 200);
+  let cur = await current();
+  assert.deepEqual(cur.songs.map(x => x.status), ["ok", null]);
+  assert.equal(cur.status, "ok");
+
+  const r2 = await s.json(url, "PATCH", {songIndex: 1, status: "no"}, primary);
+  assert.equal(r2.status, 200);
+  const j2 = await r2.json();
+  assert.equal(j2.status, "mixed");
+  assert.deepEqual(j2.songs.map(x => x.status), ["ok", "no"]);
+  assert.equal(j2.songs[0].url, null);
+  cur = await current();
+  assert.equal(cur.status, "mixed");
+  assert.deepEqual(cur.songs.map(x => x.status), ["ok", "no"]);
+
+  // снимаем отметку со второй песни — снова ok
+  await s.json(url, "PATCH", {songIndex: 1, status: null}, primary);
+  cur = await current();
+  assert.equal(cur.status, "ok");
+
+  // общая отметка проставляет всем песням один статус
+  await s.json(url, "PATCH", {status: "maybe"}, primary);
+  cur = await current();
+  assert.equal(cur.status, "maybe");
+  assert.deepEqual(cur.songs.map(x => x.status), ["maybe", "maybe"]);
+
+  assert.equal((await s.json(url, "PATCH", {songIndex: 5, status: "ok"}, primary)).status, 400);
+  assert.equal((await s.json(url, "PATCH", {songIndex: 0, status: "mixed"}, primary)).status, 400);
+  assert.equal((await s.json(url, "PATCH", {status: "mixed"}, primary)).status, 400);
+
+  const hist = await (await s.call(url + "/history", {headers: primary})).json();
+  const songHist = hist.filter(h => h.action === "song");
+  assert.equal(songHist.length, 3);
+  assert.equal(songHist[0].admin_name, "Основной");
+  assert.equal(songHist[0].old_value, null);
+  assert.deepEqual(JSON.parse(songHist[0].new_value), {index: 0, song: "A", status: "ok"});
+  assert.equal(songHist[1].old_value, null);
+  assert.deepEqual(JSON.parse(songHist[1].new_value), {index: 1, song: "B", status: "no"});
+  assert.equal(songHist[2].old_value, "no");
+  assert.equal(JSON.parse(songHist[2].new_value).status, null);
+  assert.ok(hist.some(h => h.action === "status" && h.new_value === "mixed"));
+});
+
+test("bulk delete removes selected requests with files, chats and history", async t => {
+  const s = await start(t);
+  for (const note of ["keep", "del-1", "del-2"]) {
+    const file = await upload(s, Buffer.from(note), note + ".mp3");
+    const r = await submit(s, {note, songs: [{title: note, upload: file}]});
+    assert.equal(r.status, 200);
+  }
+  const primary = await login(s);
+  const rows0 = await (await s.call("/api/requests", {headers: primary})).json();
+  const idOf = note => rows0.find(r => r.note === note).id;
+  const keepId = idOf("keep"), del1 = idOf("del-1"), del2 = idOf("del-2");
+
+  // в удаляемые заявки добавим чат, историю и файл
+  await s.json("/api/requests/" + del1 + "/chat", "POST", {text: "привет"}, primary);
+  await s.call("/api/requests/" + del1, {method: "PATCH", headers: primary, body: JSON.stringify({status: "ok"})});
+  const rows = await (await s.call("/api/requests", {headers: primary})).json();
+  const delRow = rows.find(r => r.id === del1);
+  const fileName = delRow.songs[0].url.split("/").pop();
+
+  assert.equal((await s.call("/api/requests/bulk-delete", {method: "POST", body: JSON.stringify({ids: [del1]})})).status, 401);
+  assert.equal((await s.json("/api/requests/bulk-delete", "POST", {ids: []}, primary)).status, 400);
+  const res = await s.json("/api/requests/bulk-delete", "POST", {ids: [del1, del2, "00000000-0000-0000-0000-000000000000", del1]}, primary);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.deleted, 2);
+  assert.deepEqual(body.ids.sort(), [del1, del2].sort());
+
+  const left = await (await s.call("/api/requests", {headers: primary})).json();
+  assert.deepEqual(left.map(r => r.id), [keepId]);
+  assert.equal((await s.call("/api/requests/" + del1 + "/chat", {headers: primary})).status, 404);
+  assert.equal((await s.call("/api/requests/" + del1 + "/history", {headers: primary})).status, 404);
+  const files = fs.readdirSync(path.join(s.dataDir, "files"));
+  assert.ok(!files.includes(fileName));
+});
+
 test("cleanup drops abandoned uploads but keeps fresh ones", async t => {
   const s = await start(t, {uploadTtl: 1000});
   const old = await upload(s, Buffer.from("old"));
