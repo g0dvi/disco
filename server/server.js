@@ -3,6 +3,7 @@
 // Caddy на том же домене раздаёт страницы сайта и файлы из DATA_DIR/files (server/Caddyfile)
 const http = require("node:http");
 const fs = require("node:fs");
+const net = require("node:net");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const {DatabaseSync} = require("node:sqlite");
@@ -16,6 +17,29 @@ class HttpError extends Error {
 }
 const fail = (status, message, extra) => { throw new HttpError(status, message, extra); };
 const str = (v, max = 300) => String(v ?? "").trim().slice(0, max);
+
+// IP клиента за прокси (nginx → Caddy → бэкенд): X-Forwarded-For содержит цепочку,
+// где слева может быть подделанное значение, а справа — адреса прокси. Берём
+// последний публичный адрес в цепочке; если публичных нет (локальные тесты) — крайний правый.
+function normalizeIp(s) {
+  s = String(s || "").trim();
+  if (s.startsWith("::ffff:")) s = s.slice(7);
+  if (s.startsWith("[") && s.includes("]")) s = s.slice(1, s.indexOf("]"));
+  return s;
+}
+function isPrivateIp(ip) {
+  if (net.isIPv4(ip)) return /^(0\.|10\.|127\.|169\.254\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+  const low = ip.toLowerCase();
+  return ip === "::1" || ip === "::" || /^f[cd]/.test(low) || /^fe[89ab]/.test(low);
+}
+function pickClientIp(req) {
+  const hops = String(req.headers["x-forwarded-for"] || "").split(",").map(s => normalizeIp(s)).filter(Boolean);
+  for (let i = hops.length - 1; i >= 0; i--) if (net.isIP(hops[i]) && !isPrivateIp(hops[i])) return hops[i];
+  const real = normalizeIp(req.headers["x-real-ip"]);
+  if (net.isIP(real) && !isPrivateIp(real)) return real;
+  if (hops.length) return hops[hops.length - 1];
+  return normalizeIp(req.socket.remoteAddress || "");
+}
 
 function send(res, status, data) {
   res.writeHead(status, {"Content-Type": "application/json; charset=utf-8"});
@@ -64,6 +88,8 @@ function openDb(dataDir) {
     create table if not exists settings (key text primary key, value text not null);
     create table if not exists dividers (id text primary key, label text not null, anchor_id text,
       anchor_created_at text not null, created_at text not null);
+    create table if not exists ip_bans (ip text primary key, until integer not null default 0,
+      strikes integer not null default 0, first_strike integer not null, updated_at integer not null);
     create index if not exists idx_history_request on request_history (request_id, created_at);
     create index if not exists idx_messages_request on messages (request_id, created_at);`);
   return db;
@@ -87,7 +113,8 @@ function verifyPassword(password, stored) {
 function createApp(opts) {
   const cfg = {
     maxFile: 200 * MB, chunkMax: 16 * MB, minFree: 1024 * MB, uploadTtl: 2 * 3600e3, tokenTtl: 30 * 24 * 3600e3,
-    maxPendingBytes: 1500 * MB, maxPendingCount: 300, maxUploadsPerIp: 60, uploadWindow: 10 * 60e3, ...opts
+    maxPendingBytes: 1500 * MB, maxPendingCount: 300, maxUploadsPerIp: 60, uploadWindow: 10 * 60e3,
+    submitCooldown: 10e3, submitBanAfter: 5, submitStrikeWindow: 10 * 60e3, submitBanMs: 60 * 60e3, ...opts
   };
   const tmpDir = path.join(cfg.dataDir, "tmp"), filesDir = path.join(cfg.dataDir, "files");
   const db = openDb(cfg.dataDir);
@@ -124,6 +151,12 @@ function createApp(opts) {
     dropMessages: db.prepare("delete from messages where request_id = ?"),
     getSetting: db.prepare("select value from settings where key = ?"),
     setSetting: db.prepare("insert into settings (key, value) values (?, ?) on conflict(key) do update set value = excluded.value"),
+    getBan: db.prepare("select * from ip_bans where ip = ?"),
+    setBan: db.prepare(`insert into ip_bans (ip, until, strikes, first_strike, updated_at) values (?, ?, ?, ?, ?)
+      on conflict(ip) do update set until = excluded.until, strikes = excluded.strikes, first_strike = excluded.first_strike, updated_at = excluded.updated_at`),
+    dropBan: db.prepare("delete from ip_bans where ip = ?"),
+    listBans: db.prepare("select * from ip_bans where until > ? order by until desc"),
+    pruneBans: db.prepare("delete from ip_bans where (until > 0 and until <= ?) or (until = 0 and updated_at < ?)"),
   };
 
   // Основной пароль всегда берём из ADMIN_PASSWORD, поэтому его можно сменить
@@ -153,12 +186,49 @@ function createApp(opts) {
   const failedLogins = new Map();
   const submitTimes = new Map();
   const uploadTimes = new Map();
-  const clientIp = req => (req.headers["x-forwarded-for"] || "").split(",").pop().trim() || req.socket.remoteAddress;
+  const lastSubmit = new Map();
+  const clientIp = pickClientIp;
   // Чистим старые записи лимитов, чтобы подделанные IP не раздували память
   function pruneLimits(now) {
     if (submitTimes.size > 5000) for (const [k, times] of submitTimes) if (!times.length || now - times[times.length - 1] > 60e3) submitTimes.delete(k);
     if (uploadTimes.size > 5000) for (const [k, times] of uploadTimes) if (!times.length || now - times[times.length - 1] > cfg.uploadWindow) uploadTimes.delete(k);
     if (failedLogins.size > 5000) for (const [k, f] of failedLogins) if (!f || f.until < now) failedLogins.delete(k);
+    if (lastSubmit.size > 5000) for (const [k, t] of lastSubmit) if (now - t > cfg.submitCooldown) lastSubmit.delete(k);
+  }
+  // Бан по IP за слишком частые заявки (храним в БД, чтобы не сбрасывался при перезапуске)
+  function activeBan(ip, now = Date.now()) {
+    const b = q.getBan.get(ip);
+    return b && b.until > now ? b : null;
+  }
+  function assertNotBanned(req, now = Date.now()) {
+    const b = activeBan(clientIp(req), now);
+    if (!b) return;
+    const sec = Math.max(1, Math.ceil((b.until - now) / 1000));
+    fail(403, "Слишком частые заявки: доступ заблокирован ещё на " + Math.max(1, Math.ceil(sec / 60)) + " мин", {banned: true, retryAfter: sec});
+  }
+  function strikeIp(ip, now = Date.now()) {
+    let b = q.getBan.get(ip);
+    if (b && b.until > 0 && b.until <= now) { q.dropBan.run(ip); b = null; }
+    if (b && b.until === 0 && now - b.updated_at > cfg.submitStrikeWindow) { q.dropBan.run(ip); b = null; }
+    const strikes = (b ? b.strikes : 0) + 1;
+    const first = b ? b.first_strike : now;
+    if (strikes >= cfg.submitBanAfter) {
+      const until = now + cfg.submitBanMs;
+      q.setBan.run(ip, until, strikes, first, now);
+      return {banned: true, until, strikes};
+    }
+    q.setBan.run(ip, 0, strikes, first, now);
+    return {banned: false, until: 0, strikes};
+  }
+  function violation(req, now, leftSec) {
+    const ip = clientIp(req);
+    const s = strikeIp(ip, now);
+    if (s.banned) {
+      const sec = Math.ceil((s.until - now) / 1000);
+      fail(403, "Слишком частые заявки: доступ заблокирован на " + Math.max(1, Math.ceil(sec / 60)) + " мин", {banned: true, retryAfter: sec});
+    }
+    fail(429, "Слишком часто: следующую заявку можно отправить через " + Math.max(1, leftSec) + " с" +
+      (s.strikes >= cfg.submitBanAfter - 1 ? " (ещё одно нарушение — и доступ заблокируется)" : ""), {retryAfter: Math.max(1, leftSec), strikes: s.strikes});
   }
 
   const tmpPath = id => path.join(tmpDir, id);
@@ -180,6 +250,18 @@ function createApp(opts) {
       requireAdmin(req);
       return [200, {enabled: isMaint()}];
     },
+    "GET /api/bans": async req => {
+      requireAdmin(req);
+      const now = Date.now();
+      q.pruneBans.run(now, now - cfg.submitStrikeWindow);
+      return [200, q.listBans.all(now).map(b => ({ip: b.ip, until: b.until, strikes: b.strikes,
+        retryAfter: Math.max(1, Math.ceil((b.until - now) / 1000))}))];
+    },
+    "DELETE /api/bans/:ip": async (req, ip) => {
+      requirePrimary(req);
+      if (!q.dropBan.run(ip).changes) fail(404, "Этого IP нет в списке блокировок");
+      return [200, {ok: true}];
+    },
     "POST /api/admin/maintenance": async req => {
       requirePrimary(req);
       const {enabled} = await readJson(req);
@@ -189,6 +271,7 @@ function createApp(opts) {
     },
     "POST /api/uploads": async req => {
       notMaint();
+      assertNotBanned(req);
       const {name, size} = await readJson(req);
       if (typeof name !== "string" || !AUDIO.test(name)) fail(400, "Можно загружать только аудиофайлы");
       if (!Number.isSafeInteger(size) || size <= 0) fail(400, "Пустой файл");
@@ -215,6 +298,7 @@ function createApp(opts) {
     },
     "PATCH /api/uploads/:id": async (req, id) => {
       notMaint();
+      assertNotBanned(req);
       const u = uploadOf(id);
       const offset = Number(req.headers["upload-offset"]);
       if (!Number.isSafeInteger(offset) || offset < 0 || offset > u.size) { req.resume(); fail(400, "Неверный сдвиг"); }
@@ -227,6 +311,7 @@ function createApp(opts) {
     },
     "POST /api/submit": async req => {
       notMaint();
+      assertNotBanned(req);
       const body = await readJson(req);
       const grade = body.grade === "5-7" || body.grade === "8-11" ? body.grade : null;
       if (!Array.isArray(body.songs) || !Array.isArray(body.banned) || body.songs.length > 100 || body.banned.length > 100) fail(400, "Неверные данные");
@@ -243,22 +328,29 @@ function createApp(opts) {
       for (const b of body.banned) if (!b || typeof b !== "object" || Array.isArray(b)) fail(400, "Неверные данные");
       const songs = body.songs.map((s, i) => {
         const u = ready[i];
-        let file = null;
-        if (u) {
-          file = u.id + path.extname(u.name).toLowerCase();
-          fs.renameSync(tmpPath(u.id), path.join(filesDir, file));
-          q.dropUpload.run(u.id);
-        }
-        return {title: str(s.title), author: str(s.author), when: str(s.when, 50), file, filename: u ? u.name : null};
+        return {title: str(s.title), author: str(s.author), when: str(s.when, 50), file: u ? u.id + path.extname(u.name).toLowerCase() : null, filename: u ? u.name : null};
       });
       const banned = body.banned.map(b => ({title: str(b.title), author: str(b.author)}));
       const hasContent = songs.some(s => s.title || s.author || s.file) || str(body.note) || banned.some(b => b.title || b.author);
       if (!hasContent) fail(400, "Заявка пустая: добавь хотя бы одну песню или напиши пожелание.");
       const ip = clientIp(req), now = Date.now();
       pruneLimits(now);
+      // Не чаще одной заявки в 10 секунд с одного адреса; злостные повторы банятся по IP
+      const last = lastSubmit.get(ip) || 0;
+      if (now - last < cfg.submitCooldown) {
+        violation(req, now, Math.ceil((cfg.submitCooldown - (now - last)) / 1000));
+      }
       const times = (submitTimes.get(ip) || []).filter(t => now - t < 60e3);
-      if (times.length >= 30) fail(429, "Слишком много заявок подряд, подожди минуту");
+      if (times.length >= 30) violation(req, now, 60);
+      // Все проверки пройдены — только теперь переносим файлы и сохраняем заявку
+      body.songs.forEach((s, i) => {
+        const u = ready[i];
+        if (!u) return;
+        fs.renameSync(tmpPath(u.id), path.join(filesDir, songs[i].file));
+        q.dropUpload.run(u.id);
+      });
       times.push(now); submitTimes.set(ip, times);
+      lastSubmit.set(ip, now);
       q.addRequest.run(crypto.randomUUID(), new Date().toISOString(), grade, str(body.note, 5000), JSON.stringify(songs), JSON.stringify(banned));
       return [200, {ok: true}];
     },
@@ -453,13 +545,15 @@ function createApp(opts) {
       const m = pathname.match(/^(\/api\/(?:uploads|requests))\/([0-9a-f-]{36})$/);
       const dv = pathname.match(/^\/api\/dividers\/([0-9a-f-]{36})$/);
       const a = pathname.match(/^\/api\/admins\/([A-Za-z0-9-]{1,40})$/);
+      const bn = pathname.match(/^\/api\/bans\/([0-9a-fA-F:.]{3,45})$/);
       const route = sub ? routes[req.method + " /api/requests/:id/" + sub[2]]
         : m ? routes[req.method + " " + m[1] + "/:id"]
         : dv ? routes[req.method + " /api/dividers/:id"]
+        : bn ? routes[req.method + " /api/bans/:ip"]
         : a ? routes[req.method + " /api/admins/:id"]
         : routes[req.method + " " + pathname];
       if (!route) fail(404, "Не найдено");
-      const [status, data] = await route(req, sub ? sub[1] : dv ? dv[1] : m ? m[2] : a ? a[1] : undefined);
+      const [status, data] = await route(req, sub ? sub[1] : dv ? dv[1] : m ? m[2] : bn ? bn[1] : a ? a[1] : undefined);
       send(res, status, data);
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e);
@@ -473,6 +567,7 @@ function createApp(opts) {
       fs.rmSync(tmpPath(id), {force: true});
       q.dropUpload.run(id);
     }
+    q.pruneBans.run(now, now - cfg.submitStrikeWindow);
   }
 
   return {server, db, cleanup};

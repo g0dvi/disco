@@ -330,7 +330,7 @@ document.getElementById("send").onclick = async function(){
     const tick = setInterval(progress, 300);
     await Promise.all(ups.map(u => u.promise)).finally(() => clearInterval(tick));
     const bad = ups.find(u => u.error);
-    if (bad) throw new Error(bad.error + ". Нажми «Отправить» ещё раз.");
+    if (bad) throw new Error(bad.error + (/заблокирован/.test(bad.error) ? "" : ". Нажми «Отправить» ещё раз."));
 
     say("Отправляю…");
     const res = await fetch(API_URL + "/api/submit", {

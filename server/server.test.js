@@ -11,7 +11,7 @@ const PASSWORD = "correct horse";
 
 async function start(t, opts = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "disco-test-"));
-  const app = createApp({dataDir, adminPassword: PASSWORD, secret: "s3cret", publicUrl: PUBLIC, ...opts});
+  const app = createApp({dataDir, adminPassword: PASSWORD, secret: "s3cret", publicUrl: PUBLIC, submitCooldown: 0, ...opts});
   await new Promise(r => app.server.listen(0, "127.0.0.1", r));
   const base = "http://127.0.0.1:" + app.server.address().port;
   t.after(() => { app.server.close(); app.db.close(); fs.rmSync(dataDir, {recursive: true, force: true}); });
@@ -510,6 +510,73 @@ test("malformed JSON bodies are rejected with 400, not 500", async t => {
   const [row] = await (await s.call("/api/requests", {headers: auth})).json();
   const patch = await s.call("/api/requests/" + row.id, {method: "PATCH", headers: {"Content-Type": "application/json", ...auth}, body: "null"});
   assert.equal(patch.status, 400);
+});
+
+test("submit cooldown allows one request per 10 seconds per IP", async t => {
+  const s = await start(t, {submitCooldown: 10e3});
+  assert.equal((await submit(s, {note: "first"})).status, 200);
+  const again = await submit(s, {note: "second"});
+  assert.equal(again.status, 429);
+  const err = await again.json();
+  assert.match(err.error, /через \d+ с/);
+  assert.ok(err.retryAfter >= 1 && err.retryAfter <= 10);
+  // с другого IP можно (заголовок X-Forwarded-For)
+  const other = await s.call("/api/submit", {method: "POST", headers: {"Content-Type": "application/json", "X-Forwarded-For": "10.0.0.2"},
+    body: JSON.stringify({grade: "8-11", note: "other ip", songs: [], banned: []})});
+  assert.equal(other.status, 200);
+
+  // после остывания снова можно
+  const fast = await start(t, {submitCooldown: 40});
+  assert.equal((await submit(fast, {note: "a"})).status, 200);
+  assert.equal((await submit(fast, {note: "b"})).status, 429);
+  await new Promise(r => setTimeout(r, 60));
+  assert.equal((await submit(fast, {note: "c"})).status, 200);
+  const rows = await (await s.call("/api/requests", {headers: await login(s)})).json();
+  assert.equal(rows.length, 2); // отклонённая заявка не сохранилась
+});
+
+test("repeatedly submitting too fast bans the IP, blocks uploads and can be unbanned by primary", async t => {
+  const s = await start(t, {submitCooldown: 400, submitBanAfter: 3, submitBanMs: 60e3});
+  // Цепочка как за nginx → Caddy: слева может быть подделанный клиентом IP,
+  // реальный — последний публичный перед адресами прокси.
+  const botChain = "8.8.8.8, 198.51.100.7, 172.18.0.2, 127.0.0.1";
+  const submitFrom = (xff, note) => s.call("/api/submit", {method: "POST", headers: {"Content-Type": "application/json", "X-Forwarded-For": xff},
+    body: JSON.stringify({grade: "8-11", note, songs: [], banned: []})});
+  assert.equal((await submitFrom("198.51.100.7, 172.18.0.2", "first")).status, 200);
+  assert.equal((await submitFrom("1.2.3.4, 198.51.100.7, 172.18.0.2", "spam 1")).status, 429);
+  assert.equal((await submitFrom(botChain, "spam 2")).status, 429);
+  const banned = await submitFrom("9.9.9.9, 198.51.100.7, 127.0.0.1", "spam 3");
+  assert.equal(banned.status, 403);
+  const bj = await banned.json();
+  assert.equal(bj.banned, true);
+  assert.ok(bj.retryAfter > 0 && bj.retryAfter <= 3600);
+  assert.match(bj.error, /заблокирован/);
+
+  // забаненный IP не может даже начать загрузку, даже с другим поддельным XFF
+  const up = await s.call("/api/uploads", {method: "POST", headers: {"Content-Type": "application/json", "X-Forwarded-For": botChain},
+    body: JSON.stringify({name: "a.mp3", size: 10})});
+  assert.equal(up.status, 403);
+  assert.equal((await up.json()).banned, true);
+
+  // другой IP не затронут
+  assert.equal((await submitFrom("198.51.100.8, 172.18.0.2", "not banned")).status, 200);
+  // и после остывания забаненный IP всё ещё заблокирован
+  await new Promise(r => setTimeout(r, 450));
+  assert.equal((await submitFrom("198.51.100.7, 172.18.0.2", "still banned")).status, 403);
+
+  const primary = await login(s);
+  await s.json("/api/admins", "POST", {name: "Петя", password: "petya-pass"}, primary);
+  const extra = await login(s, "petya-pass");
+  const list = await (await s.call("/api/bans", {headers: primary})).json();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].ip, "198.51.100.7");
+  assert.equal(list[0].strikes, 3);
+  assert.equal((await s.call("/api/bans", {headers: extra})).status, 200);
+  assert.equal((await s.call("/api/bans/198.51.100.7", {method: "DELETE", headers: extra})).status, 403);
+  assert.equal((await s.call("/api/bans/198.51.100.7", {method: "DELETE", headers: primary})).status, 200);
+  assert.equal((await s.call("/api/bans/198.51.100.7", {method: "DELETE", headers: primary})).status, 404);
+  assert.equal((await submitFrom("198.51.100.7, 172.18.0.2", "after unban")).status, 200);
+  assert.deepEqual(await (await s.call("/api/bans", {headers: primary})).json(), []);
 });
 
 test("cleanup drops abandoned uploads but keeps fresh ones", async t => {
